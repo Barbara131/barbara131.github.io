@@ -14,6 +14,16 @@ android {
         versionCode = 2
         versionName = "0.2.0"
     }
+    // One fixed test key (checked in, not secret) so each new build installs over the last one.
+    // A real Play Store release needs its own private key instead.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("pip-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
