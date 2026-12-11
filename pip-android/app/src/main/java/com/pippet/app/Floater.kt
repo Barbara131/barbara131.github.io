@@ -341,7 +341,7 @@ class TalkActivity : androidx.activity.ComponentActivity() {
         } else start()
     }
 
-    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+    override fun onRequestPermissionsResult(code: Int, perms: Array<String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) start() else done(null)
     }

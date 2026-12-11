@@ -328,6 +328,28 @@ class PipService : AccessibilityService() {
         pip(reply, face, ask = ask, go = offer)
     }
 
+    private fun notify(msg: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) { say(msg); return }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("pip", "Pip reminders", NotificationManager.IMPORTANCE_DEFAULT))
+        val pi = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, MainActivity::class.java).putExtra("tab", "tasks").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(this, "pip")
+            .setSmallIcon(R.drawable.ic_stat_pip)
+            .setContentTitle("Pip: how's your list?")
+            .setContentText(msg)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(8, n)
+    }
+
     companion object {
         /** The running service, so Settings can update the buddy right away. */
         var instance: PipService? = null
