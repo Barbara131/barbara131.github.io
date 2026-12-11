@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Pip</string>
+    <string name="share_label">Add to Pip tasks</string>
+    <string name="a11y_desc">Pip uses this to see which app is open, count your minutes and swipes in the apps you choose to limit, and put those apps to bed when their time is up. Pip does not read what is on your screen and sends nothing off your phone.</string>
+</resources>
