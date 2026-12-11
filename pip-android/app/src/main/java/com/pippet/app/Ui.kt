@@ -60,7 +60,7 @@ val Muted = Color(0xFF64748B)
 val Line = Color(0xFFE5E7EB)
 val Navy = Color(0xFF0B1B3F)
 
-/** Body text. */
+/** Body text: DM Sans. */
 val Body = FontFamily(
     Font(R.font.dm_sans_regular, FontWeight.Normal),
     Font(R.font.dm_sans_medium, FontWeight.Medium),
@@ -68,7 +68,7 @@ val Body = FontFamily(
     Font(R.font.dm_sans_bold, FontWeight.Bold),
 )
 
-/** Headings and sub-headings. */
+/** Headings and sub-headings: Bricolage Grotesque. */
 val Display = FontFamily(
     Font(R.font.grotesk_medium, FontWeight.Normal),
     Font(R.font.grotesk_medium, FontWeight.Medium),

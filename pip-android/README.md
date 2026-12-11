@@ -26,5 +26,5 @@ content and nothing leaves the phone.
 
 ## Fonts
 
-Headings use Space Grotesk and body text uses DM Sans, both under the SIL Open Font License 1.1
+Headings use Bricolage Grotesque and body text uses DM Sans, both under the SIL Open Font License 1.1
 (free to use and ship inside apps). The files are in `app/src/main/res/font/`.
