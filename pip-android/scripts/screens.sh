@@ -12,7 +12,7 @@ shot() { sleep "$2"; adb exec-out screencap -p > "$OUT/$1.png"; }
 start() { adb shell am start -W -n $P/.MainActivity "$@" > /dev/null; }
 
 # Splash and the setup questions (before Pip is switched on)
-adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 3.2
+adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 2.6
 adb shell am force-stop $P
 for s in 0 1 2 3 4 5; do
   adb shell am force-stop $P

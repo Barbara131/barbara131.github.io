@@ -53,7 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,18 +69,18 @@ import kotlinx.coroutines.delay
 @Composable
 fun Splash(onDone: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
-    val a by animateFloatAsState(if (shown) 1f else 0f, tween(500), label = "in")
-    LaunchedEffect(Unit) { shown = true; delay(1600); onDone() }
+    val a by animateFloatAsState(if (shown) 1f else 0.7f, tween(450), label = "in")
+    LaunchedEffect(Unit) { shown = true; delay(2200); onDone() }
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Blue, BlueDeep))).systemBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
         Box(Modifier.size(210.dp).clip(CircleShape).background(Color(0x1FFFFFFF)), contentAlignment = Alignment.Center) {
-            PipPet(Mood.HAPPY, 3, Modifier.size(170.dp).alpha(a))
+            PipPet(Mood.HAPPY, 3, Modifier.size(170.dp).scale(a))
         }
         Spacer(Modifier.height(22.dp))
-        Text("Pip", color = Color.White, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 48.sp, modifier = Modifier.alpha(a))
-        Text("Less scrolling. More living.", color = Color(0xCCFFFFFF), fontSize = 17.sp, modifier = Modifier.alpha(a))
+        Text("Pip", color = Color.White, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 48.sp)
+        Text("Less scrolling. More living.", color = Color(0xCCFFFFFF), fontSize = 17.sp)
     }
 }
 
