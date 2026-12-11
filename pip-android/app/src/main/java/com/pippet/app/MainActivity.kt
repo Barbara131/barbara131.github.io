@@ -76,22 +76,29 @@ class MainActivity : ComponentActivity() {
         Store.init(this)
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (debuggable && intent?.getBooleanExtra("demo", false) == true) Store.seedDemo()
-        if (debuggable && intent?.getStringExtra("show") == "lock") {
-            Store.tries["com.zhiliaoapp.musically"] = 2
-            startActivity(Intent(this, LockActivity::class.java).putExtra("pkg", "com.zhiliaoapp.musically"))
-        }
-        if (debuggable && intent?.getStringExtra("show") == "nudge") {
-            startActivity(Intent(this, NudgeActivity::class.java).putExtra("why", "You've swiped past 15 videos without stopping."))
-        }
+        showDebug(intent)
         intent?.getStringExtra("tab")?.let { tab.value = it }
         tts = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault() }
         setContent { PipTheme { PipApp(tab, a11yOn.value) { say(it) } } }
+    }
+
+    /** Debug builds only: lets the CI screenshot script open the lock screen and the nudge. */
+    private fun showDebug(i: Intent?) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        when (i?.getStringExtra("show")) {
+            "lock" -> {
+                Store.tries["com.zhiliaoapp.musically"] = 2
+                startActivity(Intent(this, LockActivity::class.java).putExtra("pkg", "com.zhiliaoapp.musically"))
+            }
+            "nudge" -> startActivity(Intent(this, NudgeActivity::class.java).putExtra("why", "You've swiped past 15 videos without stopping."))
+        }
     }
 
     private fun say(text: String) { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pip") }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        showDebug(intent)
         intent.getStringExtra("tab")?.let { tab.value = it }
     }
 
