@@ -66,14 +66,12 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
     private val handler = Handler(Looper.getMainLooper())
     private val dp = svc.resources.displayMetrics.density
     private var view: ComposeView? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
     private var runner: ValueAnimator? = null
 
     // What the overlay shows
     private var mood by mutableStateOf(Mood.HAPPY)
     private var bubble by mutableStateOf<String?>(null)
-    private var talking by mutableStateOf(false)
+    private val talking get() = PipVoice.talking.value
     private var listening by mutableStateOf(false)
     private var action by mutableStateOf<String?>(null)
     private var atBottom by mutableStateOf(true)
@@ -101,19 +99,7 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
         saved.performAttach()
         saved.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
-        tts = TextToSpeech(svc) { st ->
-            if (st == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.getDefault()
-                tts?.setPitch(1.35f) // a small, bright voice
-                ttsReady = true
-            }
-        }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) { handler.post { talking = true } }
-            override fun onDone(id: String?) { handler.post { doneTalking() } }
-            @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { handler.post { doneTalking() } }
-        })
+        PipVoice.init(svc)
         home()
     }
 
@@ -159,7 +145,7 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
 
     fun destroy() {
         hide()
-        tts?.shutdown()
+        PipVoice.stop()
         registry.currentState = Lifecycle.State.DESTROYED
     }
 
@@ -182,25 +168,18 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
         listenAfter = ask
         hideBubbleAt = System.currentTimeMillis() + 9000 + text.length * 60L
         if (run) runCorners()
-        if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pip-${System.nanoTime()}")
-        } else {
-            // No voice on this phone: still move the mouth for about as long as it takes to read.
-            talking = true
-            handler.postDelayed({ doneTalking() }, 600L + text.length * 55L)
-        }
+        PipVoice.speak(text) { doneTalking() }
         handler.postDelayed({ if (System.currentTimeMillis() >= hideBubbleAt && !talking && !listening) bubble = null }, 9500L + text.length * 60L)
     }
 
     private fun doneTalking() {
-        talking = false
         if (listenAfter) { listenAfter = false; listen() }
     }
 
     /** Opens a tiny see-through screen that listens through the mic, then hands back what you said. */
     fun listen() {
         if (listening) return
-        tts?.stop(); talking = false
+        PipVoice.stop()
         listening = true
         TalkActivity.callback = { heard ->
             listening = false
@@ -353,7 +332,7 @@ class TalkActivity : androidx.activity.ComponentActivity() {
             toast(this, "Voice isn't available on this phone.")
             done(null); return
         }
-        sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this).apply {
+        sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this, Ears.googleService(this)).apply {
             setRecognitionListener(object : android.speech.RecognitionListener {
                 override fun onResults(b: Bundle?) =
                     done(b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())

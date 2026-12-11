@@ -177,6 +177,7 @@ class PipService : AccessibilityService() {
             if (pkg == Store.biblePkg) Store.growSec[Grow.BIBLE] = (Store.growSec[Grow.BIBLE] ?: 0) + 1
         }
         Store.autoTick().forEach { pip("I ticked off “${it.text}” for you. Nice!", Mood.HAPPY) }
+        Store.checkTimer()?.let { pip("Time's up! I ticked off “${it.text}”. Well done!", Mood.HAPPY) }
         evening()
         if (++ticks % 15 == 0) Store.save()
     }

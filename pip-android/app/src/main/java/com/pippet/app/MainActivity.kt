@@ -3,6 +3,8 @@ package com.pippet.app
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -50,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -65,16 +68,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val tab = mutableStateOf("chat")
     private val a11yOn = mutableStateOf(false)
-    private val talking = mutableStateOf(false)
     private val stage = mutableStateOf("splash") // splash, setup, app
     private var startStep = 0
-    private var tts: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,23 +92,15 @@ class MainActivity : ComponentActivity() {
             "splash" -> stage.value = "splash"
         }
         if (debuggable && intent?.getBooleanExtra("demo", false) == true && intent?.getStringExtra("show") == null) stage.value = "app"
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) { tts?.language = Locale.getDefault(); tts?.setPitch(1.35f) }
-        }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) { runOnUiThread { talking.value = true } }
-            override fun onDone(id: String?) { runOnUiThread { talking.value = false } }
-            @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { runOnUiThread { talking.value = false } }
-        })
+        PipVoice.init(this)
         setContent {
             PipTheme {
                 when (stage.value) {
                     "splash" -> Splash { stage.value = if (Store.onboarded) "app" else "setup" }
-                    "setup" -> Onboarding(a11yOn.value, { say(it) }, talking.value, startStep) {
+                    "setup" -> Onboarding(a11yOn.value, { say(it) }, PipVoice.talking.value, startStep) {
                         stage.value = "app"; tab.value = "chat"; PipService.refreshFloat()
                     }
-                    else -> PipApp(tab, a11yOn.value, talking.value) { say(it) }
+                    else -> PipApp(tab, a11yOn.value, PipVoice.talking.value) { say(it) }
                 }
             }
         }
@@ -130,13 +124,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun say(text: String) {
-        if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pip") != TextToSpeech.SUCCESS) {
-            // No voice available: still animate the mouth for a moment.
-            talking.value = true
-            window.decorView.postDelayed({ talking.value = false }, 600L + text.length * 55L)
-        }
-    }
+    private fun say(text: String) = PipVoice.speak(text)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -152,7 +140,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        tts?.shutdown()
         super.onDestroy()
     }
 }
@@ -162,7 +149,7 @@ fun PipApp(tab: MutableState<String>, a11yOn: Boolean, talking: Boolean, speak: 
     val v = Store.version.intValue
     Scaffold(
         containerColor = Color.White,
-        topBar = { Header(v, compact = tab.value == "chat") },
+        topBar = { Header(v, tab.value) },
         bottomBar = {
             NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                 listOf(
@@ -195,24 +182,50 @@ fun PipApp(tab: MutableState<String>, a11yOn: Boolean, talking: Boolean, speak: 
 }
 
 @Composable
-private fun Header(v: Int, compact: Boolean) {
+private fun Header(v: Int, tab: String) {
+    watchStore()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val running = Store.focusKind
-    LaunchedEffect(running) { while (running != null) { delay(1000); now = System.currentTimeMillis() } }
+    val timer = Store.timerTask()
+    LaunchedEffect(running, timer?.id) {
+        while (running != null || timer != null) {
+            delay(1000); now = System.currentTimeMillis()
+            Store.checkTimer()?.let { PipVoice.speak("Time's up! I ticked off ${it.text}. Well done!") }
+        }
+    }
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!compact) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(BlueSoft), contentAlignment = Alignment.Center) {
-                    PipPet(Store.mood(), Store.level(), Modifier.size(46.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-            }
+        if (tab == "chat") Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Pip", fontSize = 22.sp, fontFamily = Display, fontWeight = FontWeight.Bold, color = Ink)
                 Text(Store.moodLine(), fontSize = 13.sp, color = Muted)
             }
             Text("Level ${Store.level()}", fontSize = 13.sp, color = Blue, fontWeight = FontWeight.SemiBold)
+        } else {
+            val ts = Store.taskStat()
+            val (title, sub) = when (tab) {
+                "tasks" -> "Tasks" to (if (ts.n == 0) "What do you want done today?" else "${ts.done} of ${ts.n} done today")
+                "insights" -> "Insights" to "Where your time went"
+                "progress" -> "Progress" to "Your wins over time"
+                else -> "Settings" to null
+            }
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) {
+                Text(title, fontSize = 30.sp, fontFamily = Display, fontWeight = FontWeight.Bold, color = Ink)
+                if (sub != null) Text(sub, fontSize = 14.sp, color = Muted)
+            }
+        }
+        if (timer != null && tab != "tasks") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Blue)
+                    .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    Text(timer.text, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                    Text("${mmss(Store.timerLeftSec())} left", color = Color.White, fontSize = 22.sp, fontFamily = Display, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { Store.stopTimer() }) { Text("Stop", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            }
         }
         if (running != null) {
             val sec = ((now - Store.focusStart) / 1000).toInt().coerceAtLeast(0)
@@ -234,12 +247,13 @@ private fun Header(v: Int, compact: Boolean) {
                 }) { Text("I'm done", color = Color.White, fontWeight = FontWeight.SemiBold) }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(Line))
+        if (tab == "chat") Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(Line))
     }
 }
 
 @Composable
 fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Unit, goTab: (String) -> Unit) {
+    watchStore()
     val ctx = LocalContext.current
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -252,16 +266,31 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
         speak(r)
     }
 
-    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!heard.isNullOrBlank()) send(heard, voice = true)
+    var listening by remember { mutableStateOf(false) }
+    var ears by remember { mutableStateOf<Ears?>(null) }
+    DisposableEffect(Unit) { onDispose { ears?.cancel() } }
+
+    fun startEars() {
+        PipVoice.stop()
+        val before = input.trim()
+        val e = Ears(ctx,
+            onPartial = { heard -> input = if (before.isEmpty()) heard else "$before $heard" },
+            onDone = { heard, err ->
+                listening = false; ears = null
+                if (!heard.isNullOrBlank()) input = if (before.isEmpty()) heard else "$before $heard"
+                else if (err != null) toast(ctx, err)
+            })
+        ears = e; listening = true; e.start()
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) startEars() else toast(ctx, "Pip needs the microphone to hear you.")
     }
 
+    /** Tap once to talk (your words appear in the box as you speak); tap again to stop. */
     fun mic() {
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to Pip")
-        try { listen.launch(i) } catch (e: ActivityNotFoundException) { toast(ctx, "Voice input isn't available on this phone.") }
+        if (listening) { ears?.stop(); return }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startEars()
+        else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     LaunchedEffect(Unit) {
@@ -309,19 +338,19 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Talk to Pip") }, shape = RoundedCornerShape(26.dp), maxLines = 4,
+                placeholder = { Text(if (listening) "Listening… say anything" else "Talk to Pip") }, shape = RoundedCornerShape(26.dp), maxLines = 4,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = BlueSoft, unfocusedContainerColor = BlueSoft,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
                 )
             )
             Spacer(Modifier.width(8.dp))
-            if (input.isBlank()) IconButton(
+            if (input.isBlank() || listening) IconButton(
                 onClick = { mic() },
-                modifier = Modifier.size(52.dp).clip(CircleShape).background(Blue)
-            ) { Icon(PipIcons.Mic, "Speak to Pip", tint = Color.White) }
+                modifier = Modifier.size(52.dp).clip(CircleShape).background(if (listening) Color(0xFFDC2626) else Blue)
+            ) { Icon(if (listening) PipIcons.Stop else PipIcons.Mic, if (listening) "Stop listening" else "Speak to Pip", tint = Color.White) }
             else IconButton(
-                onClick = { send(input, voice = false); input = "" },
+                onClick = { send(input, voice = true); input = "" },
                 modifier = Modifier.size(52.dp).clip(CircleShape).background(Blue)
             ) { Icon(PipIcons.Send, "Send", tint = Color.White) }
         }

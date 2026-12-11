@@ -113,6 +113,10 @@ object Store {
     val channels = mutableListOf<String>()        // where Pip sends you, in order
     var floatOn = true                            // Pip sits over other apps
     var checkInMin = 20                           // minutes in one app before Pip asks "is this helping?"
+    var voiceName = ""                            // chosen text-to-speech voice ("" = Pip picks)
+    var voicePitch = 1.1f
+    var timerId: Long? = null                     // task whose timer is running
+    var timerStart = 0L
 
     /** Not saved: "I'm resting" quiets nudges for a few minutes. */
     var snoozeUntil = 0L
@@ -286,7 +290,7 @@ object Store {
 
     // ---------- tasks ----------
     fun addTask(text: String, major: Boolean, link: String?, goal: Int): Task {
-        val t = Task(nextId++, text, major, false, link, if (link == null) 0 else goal)
+        val t = Task(nextId++, text, major, false, link, goal.coerceAtLeast(0))
         tasks.add(t)
         save()
         return t
@@ -312,6 +316,28 @@ object Store {
     }
 
     // ---------- focus timers ----------
+    // ---------- task timers ----------
+    fun timerTask(): Task? = timerId?.let { id -> tasks.firstOrNull { it.id == id } }
+    fun timerLeftSec(): Int {
+        val t = timerTask() ?: return 0
+        return (t.goal * 60 - ((System.currentTimeMillis() - timerStart) / 1000).toInt()).coerceAtLeast(0)
+    }
+    fun startTimer(t: Task) { timerId = t.id; timerStart = System.currentTimeMillis(); save() }
+    fun stopTimer() { timerId = null; save() }
+
+    /** Ticks off the task whose timer has run out. Returns it once. */
+    fun checkTimer(): Task? {
+        val t = timerTask() ?: run { if (timerId != null) { timerId = null; save() }; return null }
+        if (timerLeftSec() > 0) return null
+        t.done = true; timerId = null; save()
+        return t
+    }
+
+    /** "Log out": forget everything on this phone and start again from setup. */
+    fun reset() {
+        prefs.edit().clear().commit()
+    }
+
     fun startFocus(k: String) { focusKind = k; focusStart = System.currentTimeMillis(); save() }
 
     fun endFocus(): Int {
@@ -396,6 +422,7 @@ object Store {
         o.put("rewardName", rewardName); o.put("rewardTarget", rewardTarget); o.put("rewardYear", rewardYear); o.put("rewardClaimed", rewardClaimed)
         o.put("onboarded", onboarded); o.put("userName", userName); o.put("floatOn", floatOn); o.put("checkIn", checkInMin)
         o.put("why", JSONArray(why)); o.put("channels", JSONArray(channels))
+        o.put("voice", voiceName); o.put("pitch", voicePitch.toDouble()); o.put("timerId", timerId ?: -1L); o.put("timerStart", timerStart)
         o.put("limits", limits.toJson()); o.put("pending", pending.toJson()); o.put("used", usedSec.toJson())
         o.put("apps", appSec.toJson()); o.put("sites", siteSec.toJson()); o.put("hours", JSONArray(hourSec.toList()))
         o.put("opens", opens.toJson()); o.put("tries", tries.toJson()); o.put("grow", growSec.toJson())
@@ -434,6 +461,8 @@ object Store {
         rewardYear = o.optInt("rewardYear", LocalDate.now().year); rewardClaimed = o.optBoolean("rewardClaimed")
         onboarded = o.optBoolean("onboarded"); userName = o.optString("userName"); floatOn = o.optBoolean("floatOn", true)
         checkInMin = o.optInt("checkIn", 20)
+        voiceName = o.optString("voice"); voicePitch = o.optDouble("pitch", 1.1).toFloat()
+        timerId = o.optLong("timerId", -1L).takeIf { it >= 0 }; timerStart = o.optLong("timerStart")
         o.optJSONArray("why")?.let { a -> why.clear(); for (i in 0 until a.length()) why.add(a.optString(i)) }
         o.optJSONArray("channels")?.let { a -> channels.clear(); for (i in 0 until a.length()) channels.add(a.optString(i)) }
         o.optJSONObject("limits")?.intoMap(limits); o.optJSONObject("pending")?.intoMap(pending)

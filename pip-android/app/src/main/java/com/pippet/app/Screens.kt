@@ -1,7 +1,37 @@
-@file:OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.pippet.app
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -70,108 +100,196 @@ private fun Chip(selected: Boolean, label: String, onClick: () -> Unit) {
 
 // ---------------- Tasks ----------------
 
+private fun linkFor(text: String): String? {
+    val s = text.lowercase()
+    return when {
+        s.contains("bible") || s.contains("scripture") || s.contains("devotion") -> Grow.BIBLE
+        s.contains("project") || s.contains(Store.projectName.lowercase()) -> Grow.PROJECT
+        s.contains("read") || s.contains("book") -> Grow.BOOK
+        else -> null
+    }
+}
+
+fun mmss(sec: Int) = "%d:%02d".format(sec / 60, sec % 60)
+
 @Composable
 fun TasksScreen(v: Int) {
+    watchStore()
     val ctx = LocalContext.current
+    var adding by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val running = Store.timerId
+    LaunchedEffect(running) {
+        while (running != null) {
+            delay(1000); now = System.currentTimeMillis()
+            Store.checkTimer()?.let { t -> toast(ctx, "Time's up! Pip ticked off “${t.text}”."); PipVoice.speak("Time's up! I ticked off ${t.text}. Well done!") }
+        }
+    }
     val ts = Store.taskStat()
-    var text by remember { mutableStateOf("") }
-    var link by remember { mutableStateOf<String?>(null) }
-    var goal by remember { mutableIntStateOf(20) }
-    var major by remember { mutableStateOf(false) }
+    val open = Store.tasks.filter { !it.done }.sortedBy { !it.major }
+    val done = Store.tasks.filter { it.done }
 
-    Screen {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Heading("${ts.done} of ${ts.n} done", size = 30)
-            Bar(ts.pct / 100f, height = 10)
-            Note(
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 110.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Bar(ts.pct / 100f, height = 8)
+                    Note(
+                        when {
+                            ts.n == 0 -> "Pip's goal for you: finish 80% of your list, and every starred task."
+                            ts.met -> "Goal met for today. Pip is proud of you!"
+                            ts.majorsLeft.isNotEmpty() -> "Next: “${ts.majorsLeft.first().text}”. Starred tasks must be done."
+                            else -> "${ts.toEighty} more to reach 80%."
+                        }
+                    )
+                }
+            }
+            if (Store.tasks.isEmpty()) item {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PipPet(Mood.CURIOUS, Store.level(), Modifier.size(110.dp))
+                    Heading("Nothing on your list yet", size = 20)
+                    Text("Tap “Add task” to write down what you want done today.", color = Muted, textAlign = TextAlign.Center)
+                }
+            }
+            items(open, key = { it.id }) { t -> TaskRow(t, now) }
+            if (done.isNotEmpty()) {
+                item { Text("Done", Modifier.padding(top = 10.dp), color = Muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+                items(done, key = { it.id }) { t -> TaskRow(t, now) }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { adding = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            containerColor = Blue, contentColor = Color.White,
+            icon = { Icon(PipIcons.Plus, null) }, text = { Text("Add task", fontWeight = FontWeight.Bold) }
+        )
+    }
+    if (adding) AddTaskSheet { adding = false }
+}
+
+@Composable
+private fun TaskRow(t: Task, now: Long) {
+    watchStore()
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    val timing = Store.timerId == t.id
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (timing) BlueSoft else Color.White)
+            .border(1.dp, if (timing) Blue else Line, shape)
+            .combinedClickable(onClick = { menu = true }, onLongClick = { menu = true })
+            .padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = {
+            t.done = !t.done
+            if (t.done && timing) Store.timerId = null
+            Store.save()
+            if (t.done) {
+                val s = Store.taskStat()
+                toast(ctx, if (s.met) "That's your goal for today!" else "${s.done} of ${s.n} done.")
+            }
+        }) {
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).background(if (t.done) Blue else Color.Transparent)
+                    .border(2.dp, if (t.done) Blue else BlueLine, CircleShape),
+                contentAlignment = Alignment.Center
+            ) { if (t.done) Icon(PipIcons.Check, "Done", tint = Color.White, modifier = Modifier.size(16.dp)) }
+        }
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(
+                t.text, color = if (t.done) Muted else Ink, fontSize = 16.sp,
+                textDecoration = if (t.done) TextDecoration.LineThrough else null
+            )
+            val meta = listOfNotNull(
+                if (t.major) "★ Must do" else null,
                 when {
-                    ts.met -> "Goal met: at least 80% done and every major task ticked."
-                    ts.n == 0 -> "Add what you want done today. Pip's goal for you: 80%, and every major task."
-                    else -> "Goal: 80% and every major task." +
-                        (if (ts.majorsLeft.isNotEmpty()) " Major left: ${ts.majorsLeft.joinToString(", ") { it.text }}." else "") +
-                        (if (ts.toEighty > 0) " ${ts.toEighty} more to reach 80%." else "")
+                    timing -> "${mmss(Store.timerLeftSec())} left"
+                    t.goal > 0 && t.link != null && !t.done -> "${min(Store.growMin(t.link!!), t.goal)} of ${t.goal} min"
+                    t.goal > 0 -> "${t.goal} min"
+                    else -> null
                 }
-            )
+            ).joinToString("  ·  ")
+            if (meta.isNotEmpty()) Text(meta, fontSize = 13.sp, color = if (timing) Blue else Muted, fontWeight = if (timing) FontWeight.SemiBold else FontWeight.Normal)
         }
-
-        if (!Store.planned) Card("What do you want done today?", tinted = true) {
-            val have = Store.tasks.map { it.text.lowercase() }.toSet()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Store.suggestions.filter { it.text.lowercase() !in have }.forEach { s ->
-                    Chip(false, "+ ${s.text}") { Store.addTask(s.text, s.major, s.link, s.goal) }
+        if (!t.done && t.goal > 0) {
+            if (timing) TextButton(onClick = { Store.stopTimer() }) { Text("Stop", fontWeight = FontWeight.Bold) }
+            else IconButton(onClick = {
+                when (t.link) {
+                    Grow.BIBLE -> goTo(ctx, Grow.BIBLE)
+                    else -> Store.startTimer(t)
                 }
+            }, modifier = Modifier.size(40.dp).clip(CircleShape).background(BlueSoft)) {
+                Icon(PipIcons.Play, "Start timer", tint = Blue)
             }
-            Button(onClick = {
-                Store.planned = true; Store.save()
-                toast(ctx, "${ts.n} tasks today. Aim for at least ${ts.needed}, and every major one.")
-            }, Modifier.fillMaxWidth()) { Text("That's my plan for today") }
         }
-
-        if (Store.tasks.isNotEmpty()) Card {
-            Store.tasks.sortedWith(compareBy<Task>({ it.done }, { !it.major })).forEach { t -> TaskRow(t) }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Color.White) {
+            DropdownMenuItem(text = { Text(if (t.major) "Not a must-do" else "Make it a must-do ★") }, onClick = { t.major = !t.major; Store.save(); menu = false })
+            if (t.done) DropdownMenuItem(text = { Text("Mark as not done") }, onClick = { t.done = false; Store.save(); menu = false })
+            DropdownMenuItem(text = { Text("Delete", color = Color(0xFFDC2626)) }, onClick = {
+                if (Store.timerId == t.id) Store.timerId = null
+                Store.tasks.remove(t); Store.save(); menu = false
+            })
         }
-
-        Card("Add a task") {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it.take(80) }, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("What do you want done?") }, singleLine = true, shape = RoundedCornerShape(14.dp)
-            )
-            Note("Who ticks it off?")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf<Pair<String?, String>>(null to "Me", Grow.BIBLE to "Pip: Bible time", Grow.BOOK to "Pip: book time", Grow.PROJECT to "Pip: project time")
-                    .forEach { (k, l) -> Chip(link == k, l) { link = k } }
-            }
-            if (link != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(10, 15, 20, 30, 45, 60, 90).forEach { m -> Chip(goal == m, "$m min") { goal = m } }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = major, onCheckedChange = { major = it })
-                Spacer(Modifier.width(10.dp))
-                Text("Major priority")
-            }
-            Button(onClick = {
-                val k = link
-                if (text.isNotBlank()) {
-                    Store.addTask(text.trim(), major, k, goal)
-                    toast(ctx, if (k != null) "Added. Pip ticks it off after $goal min ${Grow.doing(k)}." else "Added.")
-                    text = ""; major = false
-                }
-            }, Modifier.fillMaxWidth()) { Text("Add task") }
-        }
-        Note("You can also tell Pip in the chat, or share a note from Samsung Notes (Share › Text › Add to Pip tasks). Unfinished tasks carry over to tomorrow.")
     }
 }
 
 @Composable
-private fun TaskRow(t: Task) {
+private fun AddTaskSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(
-            checked = t.done,
-            onCheckedChange = {
-                t.done = it; Store.save()
-                if (it) {
-                    val s = Store.taskStat()
-                    toast(ctx, if (s.met) "That's the goal for today!" else "${s.done} of ${s.n} done.")
-                }
-            },
-            colors = CheckboxDefaults.colors(checkedColor = Blue)
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                t.text, color = if (t.done) Muted else Ink,
-                textDecoration = if (t.done) TextDecoration.LineThrough else null
+    var text by remember { mutableStateOf("") }
+    var mins by remember { mutableIntStateOf(0) }
+    var major by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(250); focus.requestFocus() }
+    fun add() {
+        if (text.isBlank()) return
+        val t = Store.addTask(text.trim(), major, if (mins > 0) linkFor(text) else null, mins)
+        Store.planned = true; Store.save()
+        toast(ctx, "Added “${t.text}”.")
+        onClose()
+    }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color.White) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Heading("New task", size = 22)
+            OutlinedTextField(
+                value = text, onValueChange = { text = it.take(80) },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                placeholder = { Text("What do you want done?") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
+                keyboardActions = KeyboardActions(onDone = { add() })
             )
-            val sub = listOfNotNull(
-                if (t.major) "Major" else null,
-                t.link?.let { k -> if (t.done) null else "${min(Store.growMin(k), t.goal)} of ${t.goal} min ${Grow.doing(k)}" }
-            ).joinToString(" · ")
-            if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = Blue)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Timer (optional)", fontWeight = FontWeight.SemiBold, color = Ink)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 10, 15, 25, 30, 45, 60, 90).forEach { m -> Chip(mins == m, if (m == 0) "No timer" else "$m min") { mins = m } }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { major = !major }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Must do today", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Note("Pip won't call the day a win until it's done.")
+                }
+                Switch(major, { major = it })
+            }
+            Button(
+                onClick = { add() }, enabled = text.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(50)
+            ) { Text("Add task", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
         }
-        IconButton(onClick = { t.major = !t.major; Store.save() }) {
-            Icon(if (t.major) PipIcons.Star else PipIcons.StarOutline, "Major priority", tint = if (t.major) Blue else Muted)
-        }
-        IconButton(onClick = { Store.tasks.remove(t); Store.save() }) { Icon(PipIcons.Close, "Delete task", tint = Muted) }
     }
 }
 
@@ -389,117 +507,236 @@ private fun RewardCard() {
 
 // ---------------- Settings ----------------
 
+/** A titled white box of rows with thin lines between them. */
+@Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    watchStore()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title.uppercase(), Modifier.padding(start = 6.dp), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(18.dp))) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Divider() = Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(Line))
+
+/** One settings row: title, optional line underneath, something on the right. */
+@Composable
+private fun SRow(title: String, sub: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ink, fontSize = 16.sp)
+            if (sub != null) Text(sub, color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        trailing()
+    }
+}
+
+@Composable
+private fun Value(text: String, on: Boolean = false) =
+    Text(text, color = if (on) Blue else Muted, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+
+@Composable
+private fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, minusOk: Boolean = true, plusOk: Boolean = true) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(BlueSoft),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onMinus, enabled = minusOk, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("−", fontSize = 20.sp) }
+        Text(value, Modifier.widthIn(min = 54.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, color = Ink)
+        TextButton(onClick = onPlus, enabled = plusOk, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("+", fontSize = 20.sp) }
+    }
+}
+
+@Composable
+private fun EditDialog(title: String, start: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var t by remember { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Color.White,
+        title = { Heading(title, size = 20) },
+        text = { OutlinedTextField(t, { t = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp)) },
+        confirmButton = { TextButton(onClick = { if (t.isNotBlank()) onSave(t.trim()); onDismiss() }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
+    )
+}
+
+@Composable
+private fun VoiceDialog(onDismiss: () -> Unit) {
+    val voices = remember { PipVoice.voices() }
+    var chosen by remember { mutableStateOf(Store.voiceName) }
+    var pitch by remember { mutableFloatStateOf(Store.voicePitch) }
+    val sample = "Hi${Store.hi()}! It's me, Pip. Shall we do something good with today?"
+    fun pick(name: String) {
+        chosen = name; Store.voiceName = name; Store.save(); PipVoice.applyVoice(); PipVoice.speak(sample)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Color.White,
+        title = { Heading("Pip's voice", size = 20) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Note("Tap a voice to hear it. “Natural” voices sound warmest.")
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    if (voices.isEmpty()) item { Text("No voices found. Install “Speech Services by Google” from the Play Store for the best voices.", color = Muted) }
+                    items(voices.size) { i ->
+                        val v = voices[i]
+                        val on = v.name == chosen || (chosen.isEmpty() && i == 0)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) BlueSoft else Color.Transparent)
+                                .clickable { pick(v.name) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(PipVoice.label(v, i), Modifier.weight(1f), color = if (on) Blue else Ink, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                            Icon(PipIcons.Play, "Play", tint = if (on) Blue else Muted, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Text("Higher or lower", fontWeight = FontWeight.SemiBold, color = Ink)
+                Slider(
+                    value = pitch, onValueChange = { pitch = it }, valueRange = 0.8f..1.5f,
+                    onValueChangeFinished = { Store.voicePitch = pitch; Store.save(); PipVoice.applyVoice(); PipVoice.speak(sample) }
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
+
 @Composable
 fun SettingsScreen(v: Int, a11yOn: Boolean) {
+    watchStore()
     val ctx = LocalContext.current
-    var notifOk by remember {
-        mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-    }
+    fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    var notifOk by remember { mutableStateOf(Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)) }
+    var micOk by remember { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifOk = it }
-    var micOk by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micOk = it }
-    var pickLimit by remember { mutableStateOf(false) }
-    var pickBible by remember { mutableStateOf(false) }
-    var book by remember { mutableStateOf(Store.bookName) }
-    var proj by remember { mutableStateOf(Store.projectName) }
+    var dialog by remember { mutableStateOf<String?>(null) }
 
-    Screen {
-        Card("Setup", tinted = !a11yOn) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Pip in Accessibility", Modifier.weight(1f))
-                Text(if (a11yOn) "On" else "Off", color = if (a11yOn) Blue else Muted, fontWeight = FontWeight.SemiBold)
-            }
-            if (!a11yOn) {
-                Note("Pip needs this to see which app is open, count your time and put apps to bed. If the switch is greyed out: Settings › Apps › Pip › ⋮ › Allow restricted settings.")
-                Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
-            }
-            if (Build.VERSION.SDK_INT >= 33) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Evening reminders", Modifier.weight(1f))
-                if (notifOk) Text("On", color = Blue, fontWeight = FontWeight.SemiBold)
-                else TextButton(onClick = { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Talk to Pip out loud", Modifier.weight(1f))
-                if (micOk) Text("On", color = Blue, fontWeight = FontWeight.SemiBold)
-                else TextButton(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Pip sits on your screen")
-                    Note("Waits at the bottom of the app you're in. Drag it anywhere; long-press to send it away until you switch apps.")
-                }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        Group("You") {
+            SRow("Your name", onClick = { dialog = "name" }) { Value(Store.userName.ifBlank { "Add" }) }
+            Divider()
+            SRow("Pip's voice", "Choose how Pip sounds", onClick = { dialog = "voice" }) { Value("Change", on = true) }
+        }
+
+        Group("Pip on your screen") {
+            SRow("Show Pip over other apps", "Drag Pip anywhere. Long-press to send it away until you switch apps.") {
                 Switch(Store.floatOn, { Store.floatOn = it; Store.save(); PipService.refreshFloat() })
             }
-            if (Store.floatOn) Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ask “is this helping?” after")
-                    Note("Minutes in one feed app before Pip runs round the screen.")
+            if (Store.floatOn) {
+                Divider()
+                SRow("Ask “is this helping?” after", "Time in one feed app") {
+                    Stepper("${Store.checkInMin} min",
+                        onMinus = { Store.checkInMin = (Store.checkInMin - 5).coerceAtLeast(10); Store.save() },
+                        onPlus = { Store.checkInMin = (Store.checkInMin + 5).coerceAtMost(60); Store.save() })
                 }
-                OutlinedButton(onClick = { Store.checkInMin = (Store.checkInMin - 5).coerceAtLeast(10); Store.save() }, Modifier.size(40.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("−") }
-                Text("${Store.checkInMin} min", Modifier.width(64.dp), fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                OutlinedButton(onClick = { Store.checkInMin = (Store.checkInMin + 5).coerceAtMost(60); Store.save() }, Modifier.size(40.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("+") }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Track websites")
-                    Note("Reads only the address bar in your browser to count time per site.")
+        }
+
+        Group("App limits") {
+            val apps = Store.limits.keys.sortedBy { Store.label(it) }
+            apps.forEachIndexed { i, p ->
+                val cur = Store.limits[p] ?: 0
+                val pend = Store.pending[p]
+                if (i > 0) Divider()
+                SRow(
+                    Store.label(p),
+                    "${Store.usedMin(p)} of $cur min used today" + when {
+                        pend == null -> ""
+                        pend < 0 -> "\nNo limit from tomorrow"
+                        else -> "\n$pend min from tomorrow"
+                    },
+                    onClick = if (pend != null) ({ Store.pending.remove(p); Store.save(); toast(ctx, "Change for tomorrow cancelled.") }) else null
+                ) {
+                    Stepper("$cur min",
+                        onMinus = { Store.lower(p) },
+                        onPlus = { Store.raise(p); toast(ctx, "Okay, but not today. ${Store.label(p)} gets ${Store.pending[p]} min from tomorrow.") },
+                        minusOk = cur > 5 || (pend ?: 0) > cur, plusOk = (pend?.takeIf { it > 0 } ?: cur) < 240)
                 }
+            }
+            if (apps.isNotEmpty()) Divider()
+            SRow("Add an app", onClick = { dialog = "limit" }) { Icon(PipIcons.Plus, null, tint = Blue) }
+        }
+        Note("Lowering a limit works right away. Raising one only starts tomorrow. Tap an app to cancel tomorrow's change.")
+
+        Group("Where Pip sends you") {
+            SRow("Bible app", onClick = { dialog = "bible" }) { Value(Store.biblePkg?.let { Store.label(it) } ?: "Choose", on = Store.biblePkg == null) }
+            Divider()
+            SRow("Book you're reading", onClick = { dialog = "book" }) { Value(Store.bookName) }
+            Divider()
+            SRow("Project you're working on", onClick = { dialog = "project" }) { Value(Store.projectName) }
+            Divider()
+            SRow("Change your setup answers", onClick = {
+                Store.onboarded = false; Store.save()
+                ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra("show", "setup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            }) { Icon(PipIcons.Chevron, null, tint = Muted) }
+        }
+
+        Group("Permissions") {
+            SRow("See which app is open", "Accessibility") {
+                if (a11yOn) Value("On", on = true)
+                else TextButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Turn on") }
+            }
+            Divider()
+            SRow("Microphone", "So you can talk to Pip") {
+                if (micOk) Value("On", on = true) else TextButton(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow") }
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                Divider()
+                SRow("Evening reminder", "A check on your list at 8 PM") {
+                    if (notifOk) Value("On", on = true) else TextButton(onClick = { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow") }
+                }
+            }
+        }
+
+        Group("Privacy") {
+            SRow("Track websites", "Reads only the address bar in your browser to count time per site.") {
                 Switch(Store.trackSites, { Store.trackSites = it; Store.save() })
             }
         }
-
-        Card("App limits") {
-            Note("Lowering a limit works right away. Raising one, or removing an app, only starts tomorrow.")
-            Store.limits.keys.sortedBy { Store.label(it) }.forEach { p ->
-                val cur = Store.limits[p] ?: 0
-                val pend = Store.pending[p]
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(Store.label(p), fontWeight = FontWeight.SemiBold)
-                            Text("${Store.usedMin(p)} min used" + if (Store.isLocked(p)) " · asleep" else "", fontSize = 13.sp, color = Muted)
-                        }
-                        OutlinedButton(onClick = { Store.lower(p) }, enabled = cur > 5 || (pend ?: 0) > cur, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("−") }
-                        Text("$cur min", Modifier.width(64.dp), fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        OutlinedButton(onClick = {
-                            Store.raise(p); toast(ctx, "Okay, but not today. ${Store.label(p)} gets ${Store.pending[p]} min from tomorrow.")
-                        }, enabled = (pend?.takeIf { it > 0 } ?: cur) < 240, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("+") }
-                    }
-                    if (pend != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (pend < 0) "Stops being limited tomorrow" else "From tomorrow: $pend min", Modifier.weight(1f), fontSize = 13.sp, color = Blue)
-                        TextButton(onClick = { Store.pending.remove(p); Store.save() }) { Text("Cancel") }
-                    } else TextButton(onClick = { Store.pending[p] = -1; Store.save() }) { Text("Stop limiting from tomorrow", color = Muted, fontSize = 13.sp) }
-                }
-            }
-            OutlinedButton(onClick = { pickLimit = true }, Modifier.fillMaxWidth()) { Text("Add an app") }
-        }
-
-        Card("Where Pip sends you") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Bible app")
-                    Text(Store.biblePkg?.let { Store.label(it) } ?: "Not chosen", fontSize = 13.sp, color = Muted)
-                }
-                TextButton(onClick = { pickBible = true }) { Text(if (Store.biblePkg == null) "Choose" else "Change") }
-            }
-            OutlinedTextField(book, { book = it.take(60); if (it.isNotBlank()) { Store.bookName = it.trim(); Store.save() } },
-                Modifier.fillMaxWidth(), label = { Text("Book you're reading") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-            OutlinedTextField(proj, { proj = it.take(60); if (it.isNotBlank()) { Store.projectName = it.trim(); Store.save() } },
-                Modifier.fillMaxWidth(), label = { Text("Project you're working on") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = Store.focusKind == null, onClick = { Store.startFocus(Grow.BOOK) }) { Text("Start reading") }
-                OutlinedButton(enabled = Store.focusKind == null, onClick = { Store.startFocus(Grow.PROJECT) }) { Text("Start project") }
-            }
-        }
-        TextButton(onClick = {
-            Store.onboarded = false; Store.save()
-            ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra("show", "setup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        }) { Text("Redo the setup questions") }
         Note("Everything Pip tracks stays on this phone.")
+
+        // Deliberately quiet: small and grey at the very bottom.
+        Text(
+            "Log out", color = Color(0xFFB6BDC8), fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(8.dp))
+                .clickable { dialog = "logout" }.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        Spacer(Modifier.height(8.dp))
     }
-    if (pickLimit) AppPicker(onDismiss = { pickLimit = false }, exclude = Store.limits.keys.toSet()) { p ->
-        Store.addLimit(p); pickLimit = false
-        toast(ctx, "${Store.label(p)} gets 30 minutes a day. You can lower it now.")
+
+    when (dialog) {
+        "name" -> EditDialog("Your name", Store.userName, { Store.userName = it; Store.save() }) { dialog = null }
+        "book" -> EditDialog("Book you're reading", Store.bookName, { Store.bookName = it; Store.save() }) { dialog = null }
+        "project" -> EditDialog("Project you're working on", Store.projectName, { Store.projectName = it; Store.save() }) { dialog = null }
+        "voice" -> VoiceDialog { dialog = null }
+        "bible" -> AppPicker(onDismiss = { dialog = null }) { p -> Store.biblePkg = p; Store.save(); dialog = null }
+        "limit" -> AppPicker(onDismiss = { dialog = null }, exclude = Store.limits.keys.toSet()) { p ->
+            Store.addLimit(p); dialog = null
+            toast(ctx, "${Store.label(p)} gets 30 minutes a day. You can lower it now.")
+        }
+        "logout" -> AlertDialog(
+            onDismissRequest = { dialog = null }, containerColor = Color.White,
+            title = { Heading("Log out of Pip?", size = 20) },
+            text = { Text("This erases your tasks, progress, limits and chats on this phone, and starts setup again. It can't be undone.", color = Ink) },
+            confirmButton = {
+                TextButton(onClick = {
+                    Store.reset()
+                    ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                }) { Text("Erase and log out", color = Color(0xFFDC2626)) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } }
+        )
     }
-    if (pickBible) AppPicker(onDismiss = { pickBible = false }) { p -> Store.biblePkg = p; Store.save(); pickBible = false }
 }
