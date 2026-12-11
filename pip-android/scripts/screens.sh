@@ -12,7 +12,7 @@ shot() { sleep "$2"; adb exec-out screencap -p > "$OUT/$1.png"; }
 start() { adb shell am start -W -n $P/.MainActivity "$@" > /dev/null; }
 
 # Splash and the setup questions (before Pip is switched on)
-adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 2.2
+adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 3.2
 adb shell am force-stop $P
 for s in 0 1 2 3 4 5; do
   adb shell am force-stop $P
@@ -41,7 +41,7 @@ adb shell settings put secure accessibility_enabled 1
 sleep 3
 start --es show float; shot 6-floating 6
 adb shell input keyevent KEYCODE_HOME
-start --es show run; shot 7-floating-running 3.6
+start --es show run; shot 7-floating-running 1.4
 
 adb logcat -d -s AndroidRuntime:E > "$OUT/crash-log.txt" || true
 ls -la "$OUT"

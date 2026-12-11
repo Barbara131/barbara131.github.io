@@ -280,7 +280,14 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
                     .background(Color.White).border(2.dp, Blue, RoundedCornerShape(18.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(text, fontSize = 15.sp, lineHeight = 20.sp, color = Ink, fontFamily = Body)
+                Row {
+                    Text(text, Modifier.weight(1f, fill = false), fontSize = 15.sp, lineHeight = 20.sp, color = Ink, fontFamily = Body)
+                    if (!listening) Text(
+                        "×", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { bubble = null; action = null }
+                            .padding(start = 8.dp, end = 2.dp)
+                    )
+                }
                 val go = action
                 if (!listening) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (go != null) Text(
@@ -292,11 +299,6 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
                         "Reply", color = Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                         modifier = Modifier.clip(RoundedCornerShape(50)).border(1.5.dp, Blue, RoundedCornerShape(50))
                             .clickable { listen() }.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        "×", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { bubble = null; action = null }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
