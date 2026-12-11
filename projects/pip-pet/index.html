@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pip: screen time pet</title>
+<meta name="claude:search" content="A clickable prototype of Pip, an Android app where a baby pet tucks scrolling apps into bed once their daily time limit is used up. You scroll a pretend video feed on a simulated phone, watch the pet get sleepy, hit a lock screen with no snooze, and see the pet grow when you stay under your limits. Like a digital wellbeing app blocker crossed with a virtual pet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful and kind, like a pocket pet; never scolding.
+   IDEA: a virtual pet that lives on an Android phone and puts apps to bed.
+   PICTURE: the working phone itself, with Pip on every screen.
+   COLOUR and TYPE: sunny yellow field, coral pet, deep ink, night plum for bedtime; Fredoka + Nunito.
+   LAYOUT: phone left, title and controls right; on phones: title, phone, controls. */
+:root{color-scheme:light dark;--bg:light-dark(#ffd23f,#17142b);--ink:light-dark(#1f1b2e,#f5f1ff);--card:light-dark(#fff6cc,#241f40);--line:light-dark(#1f1b2e22,#ffffff22);--coral:#ff7657;--sun:#ffd23f;--night:#221c45;--soft:light-dark(#4a4460,#bfb8d8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+h1,h2,h3{font-family:Fredoka,Nunito,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+.stage{max-width:1100px;margin:0 auto;padding:clamp(20px,4vw,56px) max(4vw,16px);display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"phone head" "phone ctrl";grid-template-rows:auto 1fr;gap:12px clamp(28px,5vw,64px);align-items:start}
+.head{grid-area:head;padding-top:24px}.ctrl{grid-area:ctrl}.phone{grid-area:phone}
+.head h1{font-size:clamp(40px,6vw,52px);font-weight:700}
+.head p{font-size:17px;max-width:34em;margin:12px 0 0}
+.ctrl ol{padding-left:1.3em;margin:18px 0 22px;max-width:34em}.ctrl li{margin-bottom:6px}
+.panel{background:var(--card);border-radius:22px;padding:18px;display:grid;gap:14px;max-width:440px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lbl{font-weight:800;font-size:14px;width:100%}
+.seg{display:flex;background:light-dark(#fff,#17142b);border-radius:999px;padding:4px;gap:2px}
+.seg button{border:0;background:none;border-radius:999px;padding:0 14px;min-height:40px;font-weight:700;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pbtn{border:2px solid var(--ink);background:none;border-radius:999px;padding:0 16px;min-height:44px;font-weight:800;font-size:14px}
+.pbtn.solid{background:var(--ink);color:var(--bg)}
+.small{font-size:13px;color:var(--soft);max-width:34em}
+/* phone */
+.phone{width:380px;height:780px;border:11px solid #121018;border-radius:48px;background:#000;box-shadow:0 30px 60px -20px #1f1b2e88,inset 0 0 0 2px #333;position:relative;overflow:hidden}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;background:#2b2550;color:#fff;overflow:hidden}
+.sbar{height:30px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 20px;font:700 13px Nunito,sans-serif;z-index:5}
+.sbar svg{height:12px;fill:currentColor;margin-left:5px}
+.view{flex:1;position:relative;overflow:hidden}
+.nbar{height:44px;flex:none;display:flex;justify-content:space-around;align-items:center;z-index:5}
+.nbar button{background:none;border:0;width:64px;height:40px;display:grid;place-items:center;color:inherit;opacity:.8}
+.light-ui .sbar,.light-ui .nbar{color:#1f1b2e;background:#fff}
+.dark-ui .sbar,.dark-ui .nbar{background:#000}
+/* home */
+.home{height:100%;padding:18px 18px 10px;display:flex;flex-direction:column;background:radial-gradient(circle at 86% 6%,#ffd23f 0 22px,#ffd23f22 23px 40px,transparent 41px),linear-gradient(170deg,#3b3170,#221c45 70%)}
+.clockw{font-family:Fredoka;font-size:58px;font-weight:500;line-height:1}.datew{font-weight:700;opacity:.85;margin-top:4px}
+.pipw{margin:22px 0 auto;background:#ffffff1a;border:1px solid #ffffff26;border-radius:26px;padding:12px 14px;display:flex;gap:12px;align-items:center;text-align:left;color:#fff;width:100%}
+.pipw svg{width:76px;height:76px;flex:none}.pipw b{font-family:Fredoka;font-size:18px;font-weight:600}.pipw p{margin:2px 0 0;font-size:14px;opacity:.9;line-height:1.35}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 8px;margin-bottom:12px}
+.app{background:none;border:0;display:grid;justify-items:center;gap:6px;font-size:12px;font-weight:700;color:#fff;position:relative;padding:0}
+.ic{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;position:relative;box-shadow:0 6px 14px -6px #0008}
+.ic svg{width:34px;height:34px}
+.moon{position:absolute;right:-5px;top:-5px;width:24px;height:24px;border-radius:50%;background:var(--night);border:2px solid #fff;display:grid;place-items:center}
+.moon svg{width:13px;height:13px}
+/* feeds */
+.feed{position:absolute;inset:0;overflow-y:auto;scroll-snap-type:y mandatory;background:#000;scrollbar-width:none}
+.feed::-webkit-scrollbar{display:none}
+.card{height:100%;scroll-snap-align:start;position:relative;overflow:hidden}
+.card svg.art{position:absolute;inset:0;width:100%;height:100%}
+.cap{position:absolute;left:14px;right:70px;bottom:16px;text-shadow:0 1px 4px #0009}.cap b{display:block}
+.acts{position:absolute;right:10px;bottom:24px;display:grid;gap:16px;justify-items:center;font-size:12px;font-weight:800}
+.acts svg{width:30px;height:30px;fill:#fff;filter:drop-shadow(0 1px 3px #0008)}
+.ftop{position:absolute;top:0;left:0;right:0;padding:10px 16px;font-family:Fredoka;font-size:20px;font-weight:600;z-index:2;background:linear-gradient(#0008,transparent);pointer-events:none}
+.gfeed{position:absolute;inset:0;overflow-y:auto;background:#fff;color:#1f1b2e;scrollbar-width:none}
+.gfeed header{position:sticky;top:0;background:#fff;padding:10px 16px;font-family:Fredoka;font-size:22px;font-weight:600;border-bottom:1px solid #eee;z-index:2}
+.post{padding-bottom:12px}.post .who{display:flex;gap:8px;align-items:center;padding:10px 14px;font-weight:800;font-size:14px}
+.post .av{width:30px;height:30px;border-radius:50%}.post svg.art{display:block;width:100%;aspect-ratio:1}.post p{margin:8px 14px 0;font-size:14px}
+.bubble{position:absolute;right:12px;top:50px;z-index:6;display:flex;align-items:center;gap:4px;background:#fff;color:#1f1b2e;border:0;border-radius:999px;padding:3px 12px 3px 3px;font-weight:800;font-size:14px;box-shadow:0 6px 16px -4px #0007}
+.bubble svg{width:40px;height:40px}
+.bubble.warn{background:var(--sun)}.bubble.hot{background:var(--coral);color:#fff}
+/* lock */
+.lock{position:absolute;inset:0;z-index:8;background:linear-gradient(#221c45,#3b2a66);color:#fff;overflow-y:auto;padding:14px 22px 22px;text-align:center;animation:rise .6s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(30px)}}
+.lock svg.scene{width:100%;max-width:300px;height:auto;display:block;margin:0 auto}
+.lock h2{font-size:26px;font-weight:600;margin-top:4px}.lock p{margin:8px 0;opacity:.92}
+.tries{background:#ffffff1a;border-radius:14px;padding:8px 12px}
+.nosnooze{display:inline-block;margin:6px 0 14px;font-weight:800;color:var(--sun);font-size:14px}
+.chips{display:grid;gap:8px;margin:10px 0 16px}
+.chip{background:#ffffff14;border:1px solid #ffffff33;border-radius:14px;min-height:46px;color:#fff;font-weight:700;text-align:left;padding:0 14px}
+.chip[disabled]{opacity:.55}
+.bigbtn{width:100%;min-height:50px;border-radius:999px;border:0;background:var(--sun);color:#1f1b2e;font-weight:800;font-size:16px}
+/* chatter */
+.chat{position:absolute;inset:0;background:#eef6f0;color:#1f1b2e;display:flex;flex-direction:column}
+.chat header{background:#2fbf71;color:#fff;padding:12px 16px;font-family:Fredoka;font-size:20px;font-weight:600}
+.msgs{flex:1;padding:14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+.msg{max-width:78%;background:#fff;border-radius:16px 16px 16px 4px;padding:8px 12px;font-size:14px}.msg.me{align-self:flex-end;background:#c9f2d9;border-radius:16px 16px 4px 16px}
+.note{align-self:center;font-size:12px;background:#fff;border-radius:999px;padding:4px 12px;color:#4a4460;text-align:center}
+/* pip app */
+.pip{position:absolute;inset:0;background:#fff;color:#1f1b2e;display:flex;flex-direction:column}
+.piphead{display:flex;justify-content:space-between;align-items:center;padding:10px 18px 6px}
+.piphead h2{font-size:26px;font-weight:700}
+.lvl{background:#1f1b2e;color:#fff;border-radius:999px;padding:3px 12px;font-weight:800;font-size:13px}
+.tabs{display:flex;gap:4px;margin:4px 18px 8px;background:#f3f0e6;border-radius:999px;padding:4px}
+.tabs button{flex:1;border:0;background:none;border-radius:999px;min-height:38px;font-weight:800;font-size:14px}
+.tabs button[aria-pressed=true]{background:#1f1b2e;color:#fff}
+.pbody{flex:1;overflow-y:auto;padding:4px 18px 20px;display:grid;gap:12px;align-content:start}
+.pet{background:var(--sun);border-radius:28px;padding:10px 16px 16px;text-align:center}
+.pet svg.big{width:170px;height:170px;display:block;margin:0 auto}
+.pet h3{font-size:22px;font-weight:600}.pet p{margin:4px 0 10px;font-size:14px}
+.xp{height:12px;background:#1f1b2e1f;border-radius:999px;overflow:hidden}.xp i{display:block;height:100%;background:#1f1b2e;border-radius:999px}
+.xpl{display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-top:4px}
+.box{border:2px solid #f0ece0;border-radius:20px;padding:14px}
+.box h3{font-size:17px;font-weight:600;margin-bottom:8px}
+.meter{display:grid;gap:4px;margin-bottom:12px}.meter:last-child{margin-bottom:0}
+.mtop{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700}.mtop span:last-child{white-space:nowrap}
+.bar{height:12px;background:#f3f0e6;border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:#2fbf71;border-radius:999px}
+.bar i.w{background:#f2b600}.bar i.h{background:var(--coral)}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat div{background:#f7f5ee;border-radius:16px;padding:10px 12px}.stat b{display:block;font-family:Fredoka;font-size:24px;font-weight:600;line-height:1.1}.stat span{font-size:12px;font-weight:700;color:#4a4460}
+.stepper{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.stepper button{width:44px;height:44px;border-radius:50%;border:2px solid #1f1b2e;background:#fff;font-size:22px;font-weight:800;line-height:1}
+.stepper button[disabled]{opacity:.3;cursor:default}
+.stepper b{font-family:Fredoka;font-size:26px;font-weight:600}
+.pend{margin-top:8px;background:#fff6cc;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.pend button{border:0;background:none;text-decoration:underline;font-weight:800;font-size:13px;min-height:32px}
+.rule{font-size:13px;color:#4a4460;margin:0}
+.wk{display:grid;grid-template-columns:3em minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:13px;font-weight:700;margin-bottom:8px}
+.wk .bar{height:16px;position:relative}.wk .tag{text-align:right;white-space:nowrap}
+.growth{display:flex;justify-content:space-around;align-items:end}.growth div{text-align:center;font-size:12px;font-weight:800}.growth .off{opacity:.3;filter:grayscale(1)}
+.report{background:var(--night);color:#fff;border-radius:20px;padding:14px;position:relative}.report h3{font-size:19px;font-weight:600}.report p{margin:6px 0 0;font-size:14px}
+.report button{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;border-radius:50%;background:#ffffff22;color:#fff;font-size:18px}
+.toast{position:absolute;left:12px;right:12px;top:38px;z-index:9;background:#fff;color:#1f1b2e;border-radius:20px;padding:8px 12px 8px 8px;display:flex;gap:10px;align-items:center;font-size:14px;font-weight:700;box-shadow:0 12px 28px -8px #000a;transform:translateY(-30px);opacity:0;visibility:hidden;transition:.35s ease}
+.toast.on{transform:none;opacity:1;visibility:visible}.toast svg{width:44px;height:44px;flex:none}
+.breathe{transform-origin:60px 106px;animation:br 3s ease-in-out infinite}
+@keyframes br{50%{transform:scale(1.03,.97)}}
+.zz{animation:zz 2.4s ease-in-out infinite}@keyframes zz{50%{transform:translate(3px,-4px);opacity:.5}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "phone" "ctrl";justify-items:center}.head,.ctrl{width:100%;max-width:440px;padding-top:0}}
+@media(max-width:600px){.stage{padding:16px 10px}.phone{width:100%;max-width:420px;height:min(760px,calc(100svh - 24px));border-width:7px;border-radius:36px}.head h1{font-size:40px}}
+</style>
+</head>
+<body>
+<main class="stage">
+  <section class="head">
+    <h1>Meet Pip</h1>
+    <p>An Android app with a baby pet that tucks your scrolling apps into bed when their time is up. No snooze, and you can't raise a limit until tomorrow.</p>
+  </section>
+  <div class="phone"><div class="screen" id="screen">
+    <div class="sbar"><span id="clk">7:30</span><span><svg viewBox="0 0 16 12"><path d="M0 12h3V8H0zm4 0h3V5H4zm4 0h3V2H8zm4 0h3V0h-3z"/></svg><svg viewBox="0 0 26 12"><rect x="0" y="1" width="21" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="3" width="14" height="6" rx="1"/><rect x="22" y="4" width="2" height="4"/></svg></span></div>
+    <div class="view" id="view"></div>
+    <div class="nbar">
+      <button data-act="home" aria-label="Back"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M13 2 4 9l9 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+      <button data-act="home" aria-label="Home"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button data-act="recents" aria-label="Recent apps"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="2" y="2" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div></div>
+  <section class="ctrl">
+    <ol>
+      <li>Open <b>Loop</b> and scroll. Time runs fast here: one second is one minute on the phone.</li>
+      <li>Watch Pip in the corner get sleepy. At the limit, Pip puts Loop to bed.</li>
+      <li>Try to open Loop again, or try raising its limit in the Pip app.</li>
+      <li>Skip to tomorrow to see Pip grow.</li>
+    </ol>
+    <div class="panel">
+      <div class="row"><span class="lbl">Demo speed</span>
+        <div class="seg" id="speed"><button data-s="1">1 min/sec</button><button data-s="5">5 min/sec</button><button data-s="15">15 min/sec</button></div>
+        <button class="pbtn" id="pause">Pause time</button></div>
+      <div class="row"><button class="pbtn solid" id="skip">Skip to tomorrow</button><button class="pbtn" id="reset">Reset demo</button></div>
+      <p class="small">This is a prototype. On a real Android phone, Pip would use Usage Access to count minutes and a full-screen overlay to lock apps. The week before today is sample data.</p>
+    </div>
+  </section>
+</main>
+<script>
+{
+const KEY='pip-proto-v1';
+const APPS={loop:{name:'Loop',mb:9},glance:{name:'Glance',mb:4}};
+const LIM=['loop','glance'];
+const fresh=()=>({day:1,clock:450,speed:1,paused:false,xp:130,streak:4,
+  used:{loop:0,glance:0},limit:{loop:30,glance:20},pending:{},base:{loop:150,glance:60},
+  warned:{loop:[],glance:[]},tries:{loop:0,glance:0},cares:[],report:null,
+  hist:[[-5,30,14],[-4,30,20],[-3,27,18],[-2,22,15],[-1,29,9],[0,17,19]].map(([d,l,g])=>({d,loop:l,glance:g,ll:30,gl:20,sample:true}))});
+let S=fresh();
+try{const raw=localStorage.getItem(KEY);if(raw)S=Object.assign(fresh(),JSON.parse(raw))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let view='home',tab='today';
+const $=id=>document.getElementById(id);
+const screen=$('screen'),V=$('view');
+
+/* ---------- helpers ---------- */
+const lvl=()=>1+Math.floor(S.xp/100);
+const stage=l=>l<3?0:l<6?1:2;
+const stageName=['Baby','Kid','Grown'];
+const left=a=>Math.max(0,S.limit[a]-S.used[a]);
+const locked=a=>S.used[a]>=S.limit[a];
+const fmtClock=m=>{m=Math.floor(m)%1440;let h=Math.floor(m/60),mm=String(m%60).padStart(2,'0');const ap=h<12?'AM':'PM';h=h%12||12;return `${h}:${mm} ${ap}`};
+const fmtMin=m=>{m=Math.round(m);return m>=60?`${Math.floor(m/60)}h ${m%60}m`:`${m} min`};
+const fmtMB=mb=>mb>=1000?(mb/1000).toFixed(1)+' GB':Math.round(mb)+' MB';
+const t0=new Date();
+const dayDate=d=>new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+d-1);
+const wd=d=>dayDate(d).toLocaleDateString('en-US',{weekday:'short'});
+function mood(){
+  let r=0,app='loop';
+  for(const a of LIM){const x=S.used[a]/S.limit[a];if(x>r){r=x;app=a}}
+  return {m:r>=1?'sleep':r>=.8?'sleepy':r>=.5?'ok':'happy',app:APPS[app].name,r};
+}
+const moodLine=o=>({happy:'Pip is bouncy. Plenty of time left today.',ok:`Pip is content. Over halfway through ${o.app}.`,sleepy:`Pip is yawning… ${o.app} is almost done for today.`,sleep:`Shh. Pip tucked ${o.app} into bed until tomorrow.`,sad:'You woke Pip up.'})[o.m];
+
+/* ---------- Pip drawing ---------- */
+function pet(m,l,cls=''){
+  const st=stage(l),s=[.8,.92,1][st];
+  const ink='#1f1b2e';
+  const eyes={
+    happy:`<path d="M41 58q7-8 14 0M65 58q7-8 14 0" stroke="${ink}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+    ok:`<circle cx="48" cy="57" r="5.5" fill="${ink}"/><circle cx="72" cy="57" r="5.5" fill="${ink}"/><circle cx="50" cy="55" r="1.8" fill="#fff"/><circle cx="74" cy="55" r="1.8" fill="#fff"/>`,
+    sleepy:`<path d="M41 57h14M65 57h14" stroke="${ink}" stroke-width="4" stroke-linecap="round"/><path d="M43 60q5 4 10 0M67 60q5 4 10 0" stroke="${ink}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+    sleep:`<path d="M41 57q7 7 14 0M65 57q7 7 14 0" stroke="${ink}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+    sad:`<path d="M40 49l12 4M80 49l-12 4" stroke="${ink}" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="59" r="5" fill="${ink}"/><circle cx="72" cy="59" r="5" fill="${ink}"/><path d="M80 64q3 6 0 9q-3-3 0-9z" fill="#6cc4ff"/>`}[m];
+  const mouth={happy:'<path d="M53 71q7 8 14 0" fill="#9b2c2c"/>',ok:'<path d="M54 71q6 5 12 0" stroke="#1f1b2e" stroke-width="3" fill="none" stroke-linecap="round"/>',
+    sleepy:'<ellipse cx="60" cy="74" rx="4" ry="5" fill="#9b2c2c"/>',sleep:'<path d="M56 73q4 2 8 0" stroke="#1f1b2e" stroke-width="3" fill="none" stroke-linecap="round"/>',
+    sad:'<path d="M53 76q7-6 14 0" stroke="#1f1b2e" stroke-width="3" fill="none" stroke-linecap="round"/>'}[m];
+  const zz=m==='sleep'?`<g class="zz" fill="#1f1b2e" font-family="Fredoka,sans-serif" font-weight="700"><text x="92" y="30" font-size="16">z</text><text x="101" y="18" font-size="11">z</text></g>`:'';
+  return `<svg viewBox="0 0 120 120" class="${cls}" aria-hidden="true">
+  <ellipse cx="60" cy="110" rx="${30*s}" ry="5" fill="#0000002a"/>
+  <g transform="translate(60 108) scale(${s}) translate(-60 -108)"><g class="breathe">
+  ${st===2?'<path d="M96 88q20-4 16-24q-2-8-8-6q4 14-12 20z" fill="#e85d40"/>':''}
+  ${st>=1?'<path d="M30 40 26 14q12 4 20 16zM90 40l4-26q-12 4-20 16z" fill="#e85d40"/><path d="M31 33 29 20q6 3 10 9zM89 33l2-13q-6 3-10 9z" fill="#ffb39e"/>':''}
+  <path d="M60 22c26 0 42 20 42 46s-16 38-42 38-42-12-42-38 16-46 42-46z" fill="#ff7657"/>
+  <path d="M30 52c3-14 14-24 28-25" stroke="#fff" stroke-opacity=".45" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="60" cy="86" rx="23" ry="16" fill="#ffb39e"/>
+  <ellipse cx="38" cy="68" rx="6" ry="4" fill="#ff4f7a" opacity=".45"/><ellipse cx="82" cy="68" rx="6" ry="4" fill="#ff4f7a" opacity=".45"/>
+  ${eyes}${mouth}
+  <ellipse cx="44" cy="105" rx="10" ry="5" fill="#e85d40"/><ellipse cx="76" cy="105" rx="10" ry="5" fill="#e85d40"/>
+  </g></g>${zz}</svg>`;
+}
+
+/* ---------- icons ---------- */
+const moonSvg='<svg viewBox="0 0 16 16"><path d="M11 2a6 6 0 1 0 3 9A5 5 0 0 1 11 2z" fill="#ffd23f"/></svg>';
+const ICONS={
+  loop:['#111','<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="12" fill="none" stroke="#ff7657" stroke-width="3.5" stroke-dasharray="60 16" stroke-linecap="round"/><path d="M14 11.5v11l9-5.5z" fill="#ffd23f"/></svg>'],
+  glance:['#6c4bff','<svg viewBox="0 0 34 34"><path d="M3 17q14-16 28 0q-14 16-28 0z" fill="#fff"/><circle cx="17" cy="17" r="6" fill="#6c4bff"/><circle cx="17" cy="17" r="2.5" fill="#ffd23f"/></svg>'],
+  chatter:['#2fbf71','<svg viewBox="0 0 34 34"><path d="M6 9q0-3 3-3h16q3 0 3 3v11q0 3-3 3H14l-6 5v-5q-2 0-2-3z" fill="#fff"/></svg>'],
+  pip:['#ffd23f',''],
+  camera:['#3a3a48','<svg viewBox="0 0 34 34"><rect x="5" y="10" width="24" height="17" rx="4" fill="#ddd"/><rect x="12" y="7" width="10" height="5" rx="2" fill="#ddd"/><circle cx="17" cy="18.5" r="5" fill="#3a3a48"/></svg>'],
+  clock:['#fff','<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="12" fill="none" stroke="#1f1b2e" stroke-width="2.5"/><path d="M17 10v7l5 3" stroke="#1f1b2e" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>'],
+  maps:['#4f7cff','<svg viewBox="0 0 34 34"><path d="M17 5a8 8 0 0 0-8 8c0 6 8 15 8 15s8-9 8-15a8 8 0 0 0-8-8z" fill="#fff"/><circle cx="17" cy="13" r="3" fill="#4f7cff"/></svg>'],
+  settings:['#6b6880','<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="9" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="4 3.06"/><circle cx="17" cy="17" r="6" fill="none" stroke="#fff" stroke-width="3"/></svg>']};
+const icon=a=>`<span class="ic" style="background:${ICONS[a][0]}">${a==='pip'?pet(mood().m,lvl()).replace('viewBox','style="width:48px;height:48px" viewBox'):ICONS[a][1]}${LIM.includes(a)&&locked(a)?`<span class="moon">${moonSvg}</span>`:''}</span>`;
+
+/* ---------- views ---------- */
+function render(){
+  screen.className='screen '+(['glance','chatter','pip'].includes(view)?'light-ui':view==='loop'?'dark-ui':'');
+  if(view==='home')renderHome();
+  else if(view==='loop'||view==='glance')renderFeed(view);
+  else if(view==='chatter')renderChat();
+  else if(view==='pip')renderPip();
+  live();
+}
+function renderHome(){
+  const o=mood(),d=dayDate(S.day);
+  const leftTxt=LIM.map(a=>locked(a)?`${APPS[a].name}: asleep`:`${APPS[a].name}: ${fmtMin(left(a))} left`).join(' · ');
+  const apps=[['loop','Loop'],['glance','Glance'],['chatter','Chatter'],['pip','Pip'],['camera','Camera'],['clock','Clock'],['maps','Maps'],['settings','Settings']];
+  V.innerHTML=`<div class="home">
+    <div class="clockw" id="hclk"></div><div class="datew">${d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div>
+    <button class="pipw" data-act="open" data-app="pip">${pet(o.m,lvl())}<span><b>Pip · ${stageName[stage(lvl())]}</b><p>${moodLine(o)}</p><p style="opacity:.75">${leftTxt}</p></span></button>
+    <div class="grid">${apps.map(([a,n])=>`<button class="app" data-act="open" data-app="${a}">${icon(a)}${n}</button>`).join('')}</div></div>`;
+}
+let rnd;
+const seed=n=>{let x=n*9301+49297;return()=>(x=(x*9301+49297)%233280)/233280};
+const CAPS=['pov: you said "5 more minutes" an hour ago','wait for the end…','the way my cat looks at me','day 3 of learning to cook rice','nobody: … me at 2am:','this sunset though','rating every snack in my kitchen','tiny room makeover','part 2 because you asked','my dog vs the vacuum','learn this dance in 10 seconds','a very calm video of rain'];
+function art(i,tall){
+  rnd=seed(i+7);const h=Math.floor(rnd()*360),h2=(h+40+rnd()*80)%360;
+  let shapes='';for(let k=0;k<4;k++){shapes+=`<circle cx="${(rnd()*100).toFixed(1)}" cy="${(rnd()*(tall?180:100)).toFixed(1)}" r="${(12+rnd()*30).toFixed(1)}" fill="hsl(${(h+k*50)%360} 90% ${60+k*6}%)" opacity=".75"/>`}
+  return `<svg class="art" viewBox="0 0 100 ${tall?180:100}" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h} 70% 45%)"/><stop offset="1" stop-color="hsl(${h2} 75% 30%)"/></linearGradient></defs><rect width="100" height="${tall?180:100}" fill="url(#g${i})"/>${shapes}</svg>`;
+}
+const heart='<svg viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-3 4.5 4.5 0 0 1 8 3c0 6-8 11-8 11z"/></svg>';
+const talk='<svg viewBox="0 0 24 24"><path d="M3 6q0-3 3-3h12q3 0 3 3v8q0 3-3 3h-7l-5 4v-4q-3 0-3-3z"/></svg>';
+let fcount=0;
+function loopCards(n){let h='';for(let k=0;k<n;k++,fcount++){rnd=seed(fcount+3);h+=`<div class="card">${art(fcount,true)}<div class="acts"><span>${heart}${Math.floor(rnd()*900)+12}K</span><span>${talk}${Math.floor(rnd()*900)+5}</span></div><div class="cap"><b>@user${1000+Math.floor(rnd()*8999)}</b>${CAPS[fcount%CAPS.length]}</div></div>`}return h}
+function glancePosts(n){let h='';for(let k=0;k<n;k++,fcount++){rnd=seed(fcount+11);h+=`<div class="post"><div class="who"><span class="av" style="background:hsl(${Math.floor(rnd()*360)} 70% 60%)"></span>user${1000+Math.floor(rnd()*8999)}</div>${art(fcount,false)}<p><b>${Math.floor(rnd()*4000)+30} likes</b> · ${CAPS[(fcount+5)%CAPS.length]}</p></div>`}return h}
+function renderFeed(a){
+  fcount=0;
+  V.innerHTML=a==='loop'?`<div class="ftop">Loop</div><div class="feed" id="feed">${loopCards(8)}</div>`:`<div class="gfeed" id="feed"><header>Glance</header>${glancePosts(6)}</div>`;
+  V.insertAdjacentHTML('beforeend',`<button class="bubble" id="bub" data-act="peek" aria-label="Ask Pip how much time is left"></button>`);
+  const f=$('feed');
+  f.addEventListener('scroll',()=>{if(f.scrollTop+f.clientHeight*3>f.scrollHeight)f.insertAdjacentHTML('beforeend',a==='loop'?loopCards(6):glancePosts(4))},{passive:true});
+  if(locked(a)){S.tries[a]++;save();showLock(a)}
+}
+function showLock(a){
+  if(V.querySelector('.lock'))return;
+  const n=S.tries[a],m=n>0?'sad':'sleep';
+  const sky=[[20,20],[60,12],[250,18],[280,40],[200,8],[120,30],[40,60],[230,62]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="1.6" fill="#fff" opacity=".8"/>`).join('');
+  const cares=[['stretch','Stretch for 2 minutes'],['water','Drink a glass of water'],['chat','Message a friend on Chatter']];
+  V.insertAdjacentHTML('beforeend',`<div class="lock" role="dialog" aria-label="${APPS[a].name} is locked">
+    <svg class="scene" viewBox="0 0 300 190">${sky}<path d="M262 30a16 16 0 1 0 12 26 13 13 0 0 1-12-26z" fill="#ffd23f"/>
+      <rect x="22" y="96" width="14" height="70" rx="5" fill="#8a5a3c"/><rect x="186" y="116" width="10" height="50" rx="4" fill="#8a5a3c"/>
+      <rect x="28" y="128" width="164" height="22" rx="6" fill="#a8704c"/>
+      <rect x="40" y="104" width="54" height="26" rx="12" fill="#fff"/>
+      <g transform="translate(50 86)"><rect width="34" height="34" rx="10" fill="${a==='loop'?'#111':'#6c4bff'}"/><path d="M8 17q4 4 8 0M18 17q4 4 8 0" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>
+      <path d="M36 112q60-10 150 2v20H36z" fill="#ff7657"/><path d="M36 112q60-10 150 2" stroke="#fff" stroke-opacity=".5" stroke-width="3" fill="none"/>
+      <path d="M70 120h20M110 118h20M150 120h20" stroke="#ffb39e" stroke-width="3" stroke-linecap="round"/>
+      <svg x="196" y="80" width="96" height="96" viewBox="0 0 120 120">${pet(m,lvl()).replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'')}</svg>
+    </svg>
+    <h2>${APPS[a].name} is tucked in for the night</h2>
+    <p>You used all ${S.limit[a]} minutes for today. Pip put ${APPS[a].name} to bed until tomorrow at 12:00 AM.</p>
+    ${n>0?`<p class="tries">You've tried to open it ${n} time${n>1?'s':''} since. Pip stirred, but ${APPS[a].name} stays asleep.</p>`:''}
+    <span class="nosnooze">No snooze. No "15 more minutes".</span>
+    <h3 style="font-size:17px;font-weight:600">Pip suggests instead</h3>
+    <div class="chips">${cares.map(([k,t])=>`<button class="chip" data-act="care" data-k="${k}" ${S.cares.includes(k)&&k!=='chat'?'disabled':''}>${t}${S.cares.includes(k)&&k!=='chat'?' · done, +2 XP':''}</button>`).join('')}</div>
+    <button class="bigbtn" data-act="home">Go home</button></div>`);
+}
+function renderChat(){
+  V.innerHTML=`<div class="chat"><header>Chatter</header><div class="msgs">
+  <span class="note">Pip doesn't limit Chatter. Talking to people is fine.</span>
+  <div class="msg">are we still on for saturday?</div><div class="msg me">yes!! what time?</div><div class="msg">2pm, I'll bring snacks</div>
+  <div class="msg me">perfect, see you then</div></div></div>`;
+}
+function renderPip(){
+  V.innerHTML=`<div class="pip"><div class="piphead"><h2>Pip</h2><span class="lvl">Level ${lvl()} · ${stageName[stage(lvl())]}</span></div>
+  <div class="tabs" role="group">${[['today','Today'],['limits','Limits'],['week','Week']].map(([k,t])=>`<button data-act="tab" data-k="${k}" aria-pressed="${tab===k}">${t}</button>`).join('')}</div>
+  <div class="pbody" id="pbody">${pipBody()}</div></div>`;
+}
+function pipBody(){
+  const o=mood(),L=lvl(),into=S.xp%100;
+  const rep=S.report?`<div class="report"><button data-act="dismiss" aria-label="Dismiss">×</button><h3>Good morning! +${S.report.gain} XP</h3><p>${S.report.text}</p></div>`:'';
+  if(tab==='today'){
+    const mb=LIM.reduce((t,a)=>t+S.used[a]*APPS[a].mb,0);
+    const days=[...S.hist.slice(-6),{loop:S.used.loop,glance:S.used.glance}];
+    const savedMin=days.reduce((t,d)=>t+LIM.reduce((u,a)=>u+Math.max(0,S.base[a]-d[a]),0),0);
+    const savedMB=days.reduce((t,d)=>t+LIM.reduce((u,a)=>u+Math.max(0,S.base[a]-d[a])*APPS[a].mb,0),0);
+    return `${rep}<div class="pet">${pet(o.m,L,'big')}<h3>${o.m==='sleep'?'Pip is napping':'Pip'}</h3><p>${moodLine(o)}</p>
+      <div class="xp"><i style="width:${into}%"></i></div><div class="xpl"><span>${into} / 100 XP to level ${L+1}</span><span>${S.streak}-day streak</span></div></div>
+      <div class="box"><h3>Today</h3>${LIM.map(a=>{const p=Math.min(100,S.used[a]/S.limit[a]*100);return `<div class="meter"><div class="mtop"><span>${APPS[a].name}</span><span>${locked(a)?'Asleep till tomorrow':`${fmtMin(S.used[a])} of ${S.limit[a]} min`}</span></div><div class="bar"><i class="${p>=100?'h':p>=80?'w':''}" style="width:${p}%"></i></div></div>`}).join('')}</div>
+      <div class="stat"><div><b>${fmtMB(mb)}</b><span>Data used on feeds today</span></div><div><b>${fmtMin(savedMin)}</b><span>Time Pip saved you this week</span></div><div><b>${fmtMB(savedMB)}</b><span>Data saved this week</span></div><div><b>${S.streak}</b><span>Days in a row under every limit</span></div></div>
+      <div class="box"><h3>Growing up</h3><div class="growth">${[1,3,6].map((l,i)=>`<div class="${stage(L)>=i?'':'off'}">${pet('happy',l).replace('viewBox','style="width:'+(50+i*12)+'px;height:'+(50+i*12)+'px" viewBox')}<br>${stageName[i]}<br>Lv ${l}+</div>`).join('')}</div></div>`;
+  }
+  if(tab==='limits'){
+    return `${rep}<p class="rule">Lowering a limit works right away. Raising one only starts tomorrow, so you can't bargain with Pip mid-scroll.</p>
+    ${LIM.map(a=>{const p=S.pending[a];return `<div class="box"><h3>${APPS[a].name}</h3><div class="rule">${fmtMin(S.used[a])} used today${locked(a)?' · asleep':''}</div>
+      <div class="stepper"><button data-act="lim" data-a="${a}" data-d="-5" aria-label="Lower ${APPS[a].name} limit" ${(p??S.limit[a])<=5?'disabled':''}>−</button><b>${S.limit[a]} min</b><button data-act="lim" data-a="${a}" data-d="5" aria-label="Raise ${APPS[a].name} limit from tomorrow" ${(p??S.limit[a])>=240?'disabled':''}>+</button></div>
+      ${p!=null&&p!==S.limit[a]?`<div class="pend"><span>Starts tomorrow: ${p} min</span><button data-act="cancel" data-a="${a}">Cancel</button></div>`:''}</div>`}).join('')}
+    <div class="box"><h3>Chatter</h3><div class="rule">Not limited. Pip only watches the apps you pick.</div></div>
+    <div class="box"><h3>Before Pip, you scrolled about</h3>${LIM.map(a=>`<div class="stepper"><span><b style="font-size:16px">${APPS[a].name}</b></span><span style="display:flex;gap:8px;align-items:center"><button data-act="base" data-a="${a}" data-d="-15" aria-label="Less">−</button><b style="font-size:18px;width:4.6em;text-align:center">${fmtMin(S.base[a])}</b><button data-act="base" data-a="${a}" data-d="15" aria-label="More">+</button></span></div>`).join('')}<p class="rule" style="margin-top:8px">Used to work out time and data saved.</p></div>`;
+  }
+  const days=[...S.hist.slice(-6),{d:S.day,loop:S.used.loop,glance:S.used.glance,ll:S.limit.loop,gl:S.limit.glance,today:true}];
+  return `${rep}<div class="box"><h3>Last 7 days</h3>${days.map(d=>{const tot=d.loop+d.glance,lim=d.ll+d.gl,hit=d.loop>=d.ll||d.glance>=d.gl;const p=Math.min(100,tot/lim*100);
+    return `<div class="wk"><span>${d.today?'Today':wd(d.d)}</span><div class="bar"><i class="${hit?'h':''}" style="width:${p}%"></i></div><span class="tag">${fmtMin(tot)}${hit?' · bed':''}</span></div>`}).join('')}
+    <p class="rule">Coral bars are days when Pip had to put an app to bed. ${days.some(d=>d.sample)?'Earlier days are sample data.':''}</p></div>`;
+}
+function rerenderPip(){if(view==='pip')$('pbody').innerHTML=pipBody()}
+
+/* ---------- toast ---------- */
+let tt;
+function toast(msg,m){const t=$('toast');t.innerHTML=pet(m||mood().m,lvl())+`<span>${msg}</span>`;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3800)}
+
+/* ---------- time ---------- */
+let lastMin=-1;
+function live(){
+  const c=fmtClock(S.clock);$('clk').textContent=c.replace(/ (AM|PM)/,'');
+  const h=$('hclk');if(h)h.textContent=c.replace(/ (AM|PM)/,'');
+  const b=$('bub');
+  if(b&&LIM.includes(view)){const l=left(view),o=mood();b.innerHTML=pet(locked(view)?'sleep':S.used[view]/S.limit[view]>=.8?'sleepy':S.used[view]/S.limit[view]>=.5?'ok':'happy',lvl())+`<span>${Math.ceil(l)}m</span>`;b.className='bubble'+(l<=5?' hot':S.used[view]/S.limit[view]>=.8?' warn':'');}
+}
+function tick(){
+  if(S.paused||document.hidden)return;
+  const step=S.speed*.25;
+  S.clock+=step;
+  if(LIM.includes(view)&&!locked(view)){
+    const a=view;S.used[a]=Math.min(S.limit[a],S.used[a]+step);
+    const r=S.used[a]/S.limit[a],w=S.warned[a],n=APPS[a].name;
+    if(r>=.5&&!w.includes(50)){w.push(50);toast(`Halfway through ${n} today. I'm still bouncy!`,'ok')}
+    if(r>=.8&&!w.includes(80)){w.push(80);toast(`*yawn* Only ${Math.ceil(left(a))} minutes of ${n} left.`,'sleepy')}
+    if(left(a)<=5&&!w.includes(95)&&r<1){w.push(95);toast(`5 minutes until bedtime for ${n}. Finish this one?`,'sleepy')}
+    if(locked(a)){showLock(a)}
+  }
+  if(S.clock>=1440){newDay();view==='pip'?render():(view='home',render());toast('Good morning! Open Pip to see how you did.','happy')}
+  live();
+  const mm=Math.floor(S.clock);if(mm!==lastMin){lastMin=mm;save()}
+}
+setInterval(tick,250);
+function newDay(){
+  const before=lvl();
+  S.hist.push({d:S.day,loop:Math.round(S.used.loop),glance:Math.round(S.used.glance),ll:S.limit.loop,gl:S.limit.glance});
+  S.hist=S.hist.slice(-6);
+  const under=LIM.filter(a=>!locked(a)),hit=LIM.filter(a=>locked(a)).map(a=>APPS[a].name);
+  let gain=under.length*20+(LIM.length-under.length)*5;
+  if(under.length===LIM.length){gain+=15;S.streak++}else S.streak=0;
+  S.xp+=gain;
+  const applied=Object.entries(S.pending).filter(([a,v])=>v!==S.limit[a]).map(([a,v])=>`${APPS[a].name} is now ${v} min.`);
+  for(const [a,v] of Object.entries(S.pending))S.limit[a]=v;
+  S.pending={};
+  let text=under.length===LIM.length?`You stayed under every limit. Streak: ${S.streak} days.`:`Pip had to put ${hit.join(' and ')} to bed. The streak starts again today.`;
+  if(lvl()>before)text+=` Pip reached level ${lvl()}${stage(lvl())>stage(before)?` and grew into a ${stageName[stage(lvl())]}!`:'!'}`;
+  if(applied.length)text+=' '+applied.join(' ');
+  S.report={gain,text};
+  S.used={loop:0,glance:0};S.warned={loop:[],glance:[]};S.tries={loop:0,glance:0};S.cares=[];
+  S.day++;S.clock=450;save();
+}
+
+/* ---------- events ---------- */
+screen.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(!t)return;
+  const act=t.dataset.act;
+  if(act==='home'){view='home';render()}
+  else if(act==='recents')toast('Recent apps are just for show in this prototype.','happy');
+  else if(act==='open'){const a=t.dataset.app;if(ICONS[a]&&!['loop','glance','chatter','pip'].includes(a)){toast(`${a[0].toUpperCase()+a.slice(1)} is just for show here.`,'happy');return}view=a;if(a==='pip')tab='today';render()}
+  else if(act==='peek'){const o=mood();toast(locked(view)?moodLine(o):`${Math.ceil(left(view))} minutes of ${APPS[view].name} left today.`)}
+  else if(act==='care'){const k=t.dataset.k;if(k==='chat'){view='chatter';render();return}
+    if(!S.cares.includes(k)){S.cares.push(k);S.xp+=2;save();t.disabled=true;t.textContent+=' · done, +2 XP';toast(k==='stretch'?'Stretchy! Pip stretched too. +2 XP':'Pip loves a hydrated human. +2 XP','happy')}}
+  else if(act==='tab'){tab=t.dataset.k;renderPip()}
+  else if(act==='dismiss'){S.report=null;save();rerenderPip()}
+  else if(act==='lim'){const a=t.dataset.a,d=+t.dataset.d,cur=S.limit[a],p=S.pending[a]??cur;
+    if(d<0){if(p>cur){S.pending[a]=p+d;if(S.pending[a]===cur)delete S.pending[a]}else{S.limit[a]=Math.max(5,cur+d);delete S.pending[a];toast(`${APPS[a].name} is now ${S.limit[a]} min a day. Pip is proud of you!`,'happy')}}
+    else{S.pending[a]=Math.min(240,p+d);toast(`Okay, but not today. ${APPS[a].name} gets ${S.pending[a]} min starting tomorrow.`,'sleepy')}
+    save();rerenderPip()}
+  else if(act==='cancel'){delete S.pending[t.dataset.a];save();rerenderPip()}
+  else if(act==='base'){const a=t.dataset.a;S.base[a]=Math.min(600,Math.max(0,S.base[a]+ +t.dataset.d));save();rerenderPip()}
+});
+const sp=$('speed');
+const syncCtrl=()=>{for(const b of sp.children)b.setAttribute('aria-pressed',+b.dataset.s===S.speed);$('pause').textContent=S.paused?'Resume time':'Pause time'};
+sp.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.speed=+b.dataset.s;save();syncCtrl()});
+$('pause').addEventListener('click',()=>{S.paused=!S.paused;save();syncCtrl()});
+$('skip').addEventListener('click',()=>{$('toast').classList.remove('on');newDay();view='pip';tab='today';render()});
+$('reset').addEventListener('click',()=>{S=fresh();save();view='home';syncCtrl();render();toast('Fresh start. Say hi to Pip!','happy')});
+syncCtrl();render();
+}
+</script>
+</body>
+</html>
