@@ -12,7 +12,7 @@ shot() { sleep "$2"; adb exec-out screencap -p > "$OUT/$1.png"; }
 start() { adb shell am start -W -n $P/.MainActivity "$@" > /dev/null; }
 
 # Splash and the setup questions (before Pip is switched on)
-adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 1
+adb shell am start -n $P/.MainActivity --es show splash; shot 0-splash 2.2
 adb shell am force-stop $P
 for s in 0 1 2 3 4 5; do
   adb shell am force-stop $P
@@ -31,6 +31,8 @@ adb shell input swipe 540 1700 540 400 300; shot 3-progress-scrolled 2
 start --es show lock; shot 4-lock 4
 adb shell input keyevent KEYCODE_HOME
 start --es show nudge; shot 5-nudge 4
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 adb shell input keyevent KEYCODE_HOME
 
 # Switch Pip's accessibility service on, then show the floating Pip over another app
