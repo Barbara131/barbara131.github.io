@@ -30,6 +30,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** Full-screen bedtime screen shown when a limited app has used up its time. No snooze. */
 class LockActivity : ComponentActivity() {
@@ -75,32 +79,35 @@ class LockActivity : ComponentActivity() {
 @Composable
 fun LockScreen(pkg: String, v: Int, onHome: () -> Unit, onGo: (String) -> Unit) {
     val name = Store.label(pkg)
-    val tries = Store.tries[pkg] ?: 0
+    val go = Store.myChannels().first()
+    var talking by remember { mutableStateOf(true) }
+    LaunchedEffect(pkg) { talking = true; delay(2600); talking = false }
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Navy, BlueDeep)))
-            .systemBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp),
+            .systemBarsPadding().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.Center
     ) {
-        PipPet(if (tries > 0) Mood.SAD else Mood.SLEEP, Store.level(), Modifier.size(150.dp))
-        Text("$name is tucked in for the night", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.weight(1f))
+        PipPet(Mood.SLEEPY, Store.level(), Modifier.size(220.dp), talking = talking)
+        Spacer(Modifier.height(20.dp))
         Text(
-            "You used all ${Store.limits[pkg] ?: 0} minutes for today. Pip put $name to bed until midnight.",
-            color = Color(0xEEFFFFFF), textAlign = TextAlign.Center
+            "Time to go off $name", color = Color.White, fontSize = 32.sp, lineHeight = 38.sp,
+            fontFamily = Display, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
         )
-        if (tries > 0) Text(
-            "You've tried to open it $tries time${if (tries > 1) "s" else ""} since. Pip stirred, but $name stays asleep.",
-            color = Color.White, textAlign = TextAlign.Center,
-            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x1AFFFFFF)).padding(10.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "That's your ${Store.limits[pkg] ?: 0} minutes for today${Store.hi()}. See you tomorrow!",
+            color = Color(0xD9FFFFFF), fontSize = 17.sp, textAlign = TextAlign.Center
         )
-        Text("No snooze. No “15 more minutes”.", color = BlueMid, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        Text("Where Pip suggests you go instead", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        PlacesList(dark = true, onGo = onGo)
+        Spacer(Modifier.weight(1f))
         Button(
-            onClick = onHome, modifier = Modifier.fillMaxWidth().height(52.dp),
+            onClick = { onGo(go) }, modifier = Modifier.fillMaxWidth().height(56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Blue)
-        ) { Text("Go home", fontWeight = FontWeight.Bold) }
+        ) { Text(channelButton(go), fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+        TextButton(onClick = onHome, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Okay, Pip", color = Color.White, fontSize = 16.sp)
+        }
     }
 }
 
@@ -141,9 +148,9 @@ fun NudgeSheet(why: String, onGo: (String) -> Unit, onRest: () -> Unit, onDismis
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PipPet(Mood.OK, Store.level(), Modifier.size(64.dp))
+                PipPet(Mood.WORRIED, Store.level(), Modifier.size(72.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("Ready to get back on track?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Heading("Ready to get back on track?", size = 21)
             }
             Text(
                 why, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink,

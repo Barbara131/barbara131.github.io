@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +60,27 @@ val Muted = Color(0xFF64748B)
 val Line = Color(0xFFE5E7EB)
 val Navy = Color(0xFF0B1B3F)
 
+/** Body text. */
+val Body = FontFamily(
+    Font(R.font.dm_sans_regular, FontWeight.Normal),
+    Font(R.font.dm_sans_medium, FontWeight.Medium),
+    Font(R.font.dm_sans_bold, FontWeight.SemiBold),
+    Font(R.font.dm_sans_bold, FontWeight.Bold),
+)
+
+/** Headings and sub-headings. */
+val Display = FontFamily(
+    Font(R.font.grotesk_medium, FontWeight.Normal),
+    Font(R.font.grotesk_medium, FontWeight.Medium),
+    Font(R.font.grotesk_semibold, FontWeight.SemiBold),
+    Font(R.font.grotesk_bold, FontWeight.Bold),
+)
+
+/** A sub-heading in the heading font. */
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier, size: Int = 18, color: Color = Ink) =
+    Text(text, modifier, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = size.sp, color = color, lineHeight = (size * 1.2f).sp)
+
 @Composable
 fun PipTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -68,10 +91,20 @@ fun PipTheme(content: @Composable () -> Unit) {
             surfaceVariant = BlueSoft, onSurfaceVariant = Muted, outline = Line, outlineVariant = Line,
             surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = BlueSoft,
         ),
-        typography = Typography(
-            bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
-            bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
-        ),
+        typography = Typography().let { t ->
+            Typography(
+                displayLarge = t.displayLarge.copy(fontFamily = Display), displayMedium = t.displayMedium.copy(fontFamily = Display),
+                displaySmall = t.displaySmall.copy(fontFamily = Display), headlineLarge = t.headlineLarge.copy(fontFamily = Display),
+                headlineMedium = t.headlineMedium.copy(fontFamily = Display), headlineSmall = t.headlineSmall.copy(fontFamily = Display),
+                titleLarge = t.titleLarge.copy(fontFamily = Display), titleMedium = t.titleMedium.copy(fontFamily = Display),
+                titleSmall = t.titleSmall.copy(fontFamily = Display),
+                bodyLarge = TextStyle(fontFamily = Body, fontSize = 16.sp, lineHeight = 23.sp),
+                bodyMedium = TextStyle(fontFamily = Body, fontSize = 15.sp, lineHeight = 21.sp),
+                bodySmall = t.bodySmall.copy(fontFamily = Body),
+                labelLarge = t.labelLarge.copy(fontFamily = Body, fontWeight = FontWeight.SemiBold),
+                labelMedium = t.labelMedium.copy(fontFamily = Body), labelSmall = t.labelSmall.copy(fontFamily = Body),
+            )
+        },
         content = content
     )
 }
@@ -115,7 +148,7 @@ fun Card(
             .border(1.dp, if (tinted) BlueSoft else Line, shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (title != null) Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ink)
+        if (title != null) Heading(title, size = 17)
         content()
     }
 }
@@ -133,7 +166,7 @@ fun Bar(fraction: Float, color: Color = Blue, track: Color = BlueSoft, height: I
 @Composable
 fun BigStat(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(value, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+        Text(value, fontSize = 26.sp, fontFamily = Display, fontWeight = FontWeight.Bold, color = Ink)
         Text(label, fontSize = 13.sp, color = Muted)
     }
 }
@@ -177,7 +210,24 @@ fun openPip(ctx: Context, tab: String) = ctx.startActivity(
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 )
 
-/** Takes you to one of the better places: the Bible app, a reading or project timer, or your tasks. */
+/** Short button label and longer title for each place Pip can send you. */
+fun channelButton(k: String) = when (k) {
+    Grow.BIBLE -> "Open my Bible"
+    Grow.BOOK -> "Read my book"
+    Grow.PROJECT -> "Work on my project"
+    Grow.WALK -> "Take a walk"
+    else -> "See my tasks"
+}
+
+fun channelTitle(k: String) = when (k) {
+    Grow.BIBLE -> "Read the Bible"
+    Grow.BOOK -> "Read “${Store.bookName}”"
+    Grow.PROJECT -> "Work on “${Store.projectName}”"
+    Grow.WALK -> "Go for a walk"
+    else -> "Tick off a task"
+}
+
+/** Takes you to one of the better places: the Bible app, a reading or project timer, your tasks or a walk. */
 fun goTo(ctx: Context, kind: String) {
     when (kind) {
         Grow.BIBLE -> {
@@ -189,6 +239,10 @@ fun goTo(ctx: Context, kind: String) {
             if (Store.focusKind == null) Store.startFocus(kind)
             openPip(ctx, "chat")
         }
+        Grow.WALK -> {
+            ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            toast(ctx, "Enjoy your walk${Store.hi()}. Pip will be right here.")
+        }
         else -> openPip(ctx, "tasks")
     }
 }
@@ -197,11 +251,15 @@ fun goTo(ctx: Context, kind: String) {
 fun PlacesList(dark: Boolean, onGo: (String) -> Unit) {
     val ts = Store.taskStat()
     val top = ts.majorsLeft.firstOrNull() ?: Store.tasks.firstOrNull { !it.done }
-    val items = buildList {
-        add(Triple(Grow.BIBLE, "Read the Bible", "${Store.growMin(Grow.BIBLE)} min today"))
-        add(Triple(Grow.BOOK, "Read “${Store.bookName}”", "Phone down, Pip keeps time"))
-        add(Triple(Grow.PROJECT, "Work on “${Store.projectName}”", "${Store.growMin(Grow.PROJECT)} min today"))
-        if (top != null) add(Triple("tasks", "Tick off: ${top.text}", "${ts.done} of ${ts.n} tasks done" + if (top.major) " · major" else ""))
+    val items = Store.myChannels().map { k ->
+        when (k) {
+            Grow.BIBLE -> Triple(k, channelTitle(k), "${Store.growMin(Grow.BIBLE)} min today")
+            Grow.BOOK -> Triple(k, channelTitle(k), "Phone down, Pip keeps time")
+            Grow.PROJECT -> Triple(k, channelTitle(k), "${Store.growMin(Grow.PROJECT)} min today")
+            Grow.WALK -> Triple(k, channelTitle(k), "Fresh air resets your head")
+            else -> if (top != null) Triple(k, "Tick off: ${top.text}", "${ts.done} of ${ts.n} tasks done" + if (top.major) " · major" else "")
+            else Triple(k, "Plan your tasks", "Write down what you want done")
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach { (k, title, sub) ->

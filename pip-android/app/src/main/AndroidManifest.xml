@@ -2,12 +2,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- So you can answer Pip out loud. Speech is turned into text by the phone's own speech service. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Lets Pip list the apps on the phone so you can choose which ones to limit. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Pip's voice and ears: the phone's text-to-speech and speech-recognition services. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
     </queries>
 
@@ -40,6 +52,15 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity="com.pippet.app.nudge"
+            android:theme="@style/Theme.Pip.Translucent" />
+
+        <!-- Invisible screen that listens once when you tap the floating Pip. -->
+        <activity
+            android:name=".TalkActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.pippet.app.talk"
             android:theme="@style/Theme.Pip.Translucent" />
 
         <!-- Share a note (for example from Samsung Notes) into Pip to turn each line into a task. -->

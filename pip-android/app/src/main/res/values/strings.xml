@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Pip</string>
     <string name="share_label">Add to Pip tasks</string>
-    <string name="a11y_desc">Pip uses this to see which app is open, count your time in each app, notice swipes in the apps you limit, and put those apps to bed when their time is up. In web browsers it reads only the address bar to count time per website (you can switch this off in Pip). Everything stays on your phone.</string>
+    <string name="a11y_desc">Pip uses this to see which app is open, count your time in each app, notice swipes in the apps you limit, and put those apps to bed when their time is up. It also shows Pip as a small buddy on your screen that can talk to you. In web browsers it reads only the address bar to count time per website (you can switch this off in Pip). Everything stays on your phone.</string>
 </resources>

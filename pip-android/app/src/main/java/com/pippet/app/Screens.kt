@@ -81,7 +81,7 @@ fun TasksScreen(v: Int) {
 
     Screen {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${ts.done} of ${ts.n} done", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Heading("${ts.done} of ${ts.n} done", size = 30)
             Bar(ts.pct / 100f, height = 10)
             Note(
                 when {
@@ -185,9 +185,9 @@ fun InsightsScreen(v: Int) {
 
         Card(tinted = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PipPet(Mood.HAPPY, Store.level(), Modifier.size(34.dp))
+                PipPet(Store.mood(), Store.level(), Modifier.size(48.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Pip's summary", fontWeight = FontWeight.SemiBold, color = BlueDeep)
+                Heading("Pip's summary", color = BlueDeep)
             }
             (if (range == "today") Insights.today() else Insights.week()).forEach { line ->
                 Row {
@@ -396,6 +396,8 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
         mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifOk = it }
+    var micOk by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micOk = it }
     var pickLimit by remember { mutableStateOf(false) }
     var pickBible by remember { mutableStateOf(false) }
     var book by remember { mutableStateOf(Store.bookName) }
@@ -415,6 +417,27 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
                 Text("Evening reminders", Modifier.weight(1f))
                 if (notifOk) Text("On", color = Blue, fontWeight = FontWeight.SemiBold)
                 else TextButton(onClick = { askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Talk to Pip out loud", Modifier.weight(1f))
+                if (micOk) Text("On", color = Blue, fontWeight = FontWeight.SemiBold)
+                else TextButton(onClick = { askMic.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Pip sits on your screen")
+                    Note("Waits at the bottom of the app you're in. Drag it anywhere; long-press to send it away until you switch apps.")
+                }
+                Switch(Store.floatOn, { Store.floatOn = it; Store.save(); PipService.refreshFloat() })
+            }
+            if (Store.floatOn) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ask “is this helping?” after")
+                    Note("Minutes in one feed app before Pip runs round the screen.")
+                }
+                OutlinedButton(onClick = { Store.checkInMin = (Store.checkInMin - 5).coerceAtLeast(10); Store.save() }, Modifier.size(40.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("−") }
+                Text("${Store.checkInMin} min", Modifier.width(64.dp), fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                OutlinedButton(onClick = { Store.checkInMin = (Store.checkInMin + 5).coerceAtMost(60); Store.save() }, Modifier.size(40.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("+") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -468,6 +491,10 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
                 OutlinedButton(enabled = Store.focusKind == null, onClick = { Store.startFocus(Grow.PROJECT) }) { Text("Start project") }
             }
         }
+        TextButton(onClick = {
+            Store.onboarded = false; Store.save()
+            ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra("show", "setup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        }) { Text("Redo the setup questions") }
         Note("Everything Pip tracks stays on this phone.")
     }
     if (pickLimit) AppPicker(onDismiss = { pickLimit = false }, exclude = Store.limits.keys.toSet()) { p ->

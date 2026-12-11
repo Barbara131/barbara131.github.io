@@ -11,7 +11,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-enum class Mood { HAPPY, OK, SLEEPY, SLEEP, SAD }
+/** Pip's four faces: on track, been here a while, too long, time to go off. */
+enum class Mood { HAPPY, CURIOUS, WORRIED, SLEEPY }
 
 class Task(val id: Long, var text: String, var major: Boolean, var done: Boolean, var link: String?, var goal: Int)
 
@@ -32,7 +33,11 @@ object Grow {
     const val BIBLE = "bible"
     const val BOOK = "book"
     const val PROJECT = "project"
+    const val TASKS = "tasks"
+    const val WALK = "walk"
     val ALL = listOf(BIBLE, BOOK, PROJECT)
+    /** Places Pip can send you, chosen during setup. */
+    val CHANNELS = listOf(BIBLE, BOOK, PROJECT, TASKS, WALK)
     fun doing(k: String) = when (k) {
         BIBLE -> "in the Bible"
         BOOK -> "reading"
@@ -102,6 +107,12 @@ object Store {
     var rewardTarget = 200
     var rewardYear = LocalDate.now().year
     var rewardClaimed = false
+    var onboarded = false
+    var userName = ""
+    val why = mutableListOf<String>()             // reasons chosen at setup
+    val channels = mutableListOf<String>()        // where Pip sends you, in order
+    var floatOn = true                            // Pip sits over other apps
+    var checkInMin = 20                           // minutes in one app before Pip asks "is this helping?"
 
     /** Not saved: "I'm resting" quiets nudges for a few minutes. */
     var snoozeUntil = 0L
@@ -222,8 +233,13 @@ object Store {
 
     fun mood(): Mood {
         val r = worst().second
-        return when { r >= 1f -> Mood.SLEEP; r >= .8f -> Mood.SLEEPY; r >= .5f -> Mood.OK; else -> Mood.HAPPY }
+        return when { r >= 1f -> Mood.SLEEPY; r >= .8f -> Mood.WORRIED; r >= .5f -> Mood.CURIOUS; else -> Mood.HAPPY }
     }
+
+    /** Where Pip sends you, in the order you chose. Everything if you skipped that question. */
+    fun myChannels(): List<String> = channels.ifEmpty { Grow.CHANNELS }
+
+    fun hi() = if (userName.isBlank()) "" else ", $userName"
 
     fun moodLine(): String {
         val (p, r) = worst()
@@ -378,6 +394,8 @@ object Store {
         o.put("focusKind", focusKind ?: ""); o.put("focusStart", focusStart)
         o.put("report", report ?: ""); o.put("reportGain", reportGain); o.put("nextId", nextId)
         o.put("rewardName", rewardName); o.put("rewardTarget", rewardTarget); o.put("rewardYear", rewardYear); o.put("rewardClaimed", rewardClaimed)
+        o.put("onboarded", onboarded); o.put("userName", userName); o.put("floatOn", floatOn); o.put("checkIn", checkInMin)
+        o.put("why", JSONArray(why)); o.put("channels", JSONArray(channels))
         o.put("limits", limits.toJson()); o.put("pending", pending.toJson()); o.put("used", usedSec.toJson())
         o.put("apps", appSec.toJson()); o.put("sites", siteSec.toJson()); o.put("hours", JSONArray(hourSec.toList()))
         o.put("opens", opens.toJson()); o.put("tries", tries.toJson()); o.put("grow", growSec.toJson())
@@ -414,6 +432,10 @@ object Store {
         report = o.optString("report").ifEmpty { null }; reportGain = o.optInt("reportGain"); nextId = o.optLong("nextId", 1L)
         rewardName = o.optString("rewardName"); rewardTarget = o.optInt("rewardTarget", 200)
         rewardYear = o.optInt("rewardYear", LocalDate.now().year); rewardClaimed = o.optBoolean("rewardClaimed")
+        onboarded = o.optBoolean("onboarded"); userName = o.optString("userName"); floatOn = o.optBoolean("floatOn", true)
+        checkInMin = o.optInt("checkIn", 20)
+        o.optJSONArray("why")?.let { a -> why.clear(); for (i in 0 until a.length()) why.add(a.optString(i)) }
+        o.optJSONArray("channels")?.let { a -> channels.clear(); for (i in 0 until a.length()) channels.add(a.optString(i)) }
         o.optJSONObject("limits")?.intoMap(limits); o.optJSONObject("pending")?.intoMap(pending)
         o.optJSONObject("used")?.intoMap(usedSec); o.optJSONObject("apps")?.intoMap(appSec); o.optJSONObject("sites")?.intoMap(siteSec)
         o.optJSONArray("hours")?.let { a -> for (i in 0 until min(24, a.length())) hourSec[i] = a.optInt(i) }
@@ -473,6 +495,8 @@ object Store {
         hourSec.fill(0)
         listOf(7 to 18, 8 to 9, 12 to 14, 13 to 6, 18 to 12, 19 to 10, 21 to 38, 22 to 48).forEach { (h, m) -> hourSec[h] = m * 60 }
         growSec.clear(); growSec[Grow.BIBLE] = 15 * 60; growSec[Grow.BOOK] = 22 * 60
+        onboarded = true; userName = "Sam"; why.clear(); why.add("stop doom-scrolling")
+        channels.clear(); channels.addAll(listOf(Grow.BIBLE, Grow.BOOK, Grow.PROJECT, Grow.TASKS))
         xp = 340; streak = 3; planned = true; bookName = "The Pursuit of God"; projectName = "Portfolio site"
         tasks.clear()
         tasks.add(Task(1, "Morning Bible reading", true, true, Grow.BIBLE, 15))

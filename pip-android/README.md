@@ -23,3 +23,8 @@ Android Studio (or JDK 17 + Android SDK 35): `./gradlew assembleDebug`
 ## Privacy
 Pip only sees which app is in front and scroll direction in apps you limit. It does not read screen
 content and nothing leaves the phone.
+
+## Fonts
+
+Headings use Space Grotesk and body text uses DM Sans, both under the SIL Open Font License 1.1
+(free to use and ship inside apps). The files are in `app/src/main/res/font/`.

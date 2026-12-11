@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -15,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +71,9 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val tab = mutableStateOf("chat")
     private val a11yOn = mutableStateOf(false)
+    private val talking = mutableStateOf(false)
+    private val stage = mutableStateOf("splash") // splash, setup, app
+    private var startStep = 0
     private var tts: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,8 +84,32 @@ class MainActivity : ComponentActivity() {
         if (debuggable && intent?.getBooleanExtra("demo", false) == true) Store.seedDemo()
         showDebug(intent)
         intent?.getStringExtra("tab")?.let { tab.value = it }
-        tts = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) tts?.language = Locale.getDefault() }
-        setContent { PipTheme { PipApp(tab, a11yOn.value) { say(it) } } }
+        if (savedInstanceState != null) stage.value = if (Store.onboarded) "app" else "setup"
+        when (intent?.getStringExtra("show")) {
+            "setup" -> { Store.onboarded = false; stage.value = "setup"; if (debuggable) startStep = intent.getIntExtra("step", 0) }
+            "splash" -> stage.value = "splash"
+        }
+        if (debuggable && intent?.getBooleanExtra("demo", false) == true && intent?.getStringExtra("show") == null) stage.value = "app"
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) { tts?.language = Locale.getDefault(); tts?.setPitch(1.35f) }
+        }
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) { runOnUiThread { talking.value = true } }
+            override fun onDone(id: String?) { runOnUiThread { talking.value = false } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) { runOnUiThread { talking.value = false } }
+        })
+        setContent {
+            PipTheme {
+                when (stage.value) {
+                    "splash" -> Splash { stage.value = if (Store.onboarded) "app" else "setup" }
+                    "setup" -> Onboarding(a11yOn.value, { say(it) }, talking.value, startStep) {
+                        stage.value = "app"; tab.value = "chat"; PipService.refreshFloat()
+                    }
+                    else -> PipApp(tab, a11yOn.value, talking.value) { say(it) }
+                }
+            }
+        }
     }
 
     /** Debug builds only: lets the CI screenshot script open the lock screen and the nudge. */
@@ -91,10 +121,22 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this, LockActivity::class.java).putExtra("pkg", "com.zhiliaoapp.musically"))
             }
             "nudge" -> startActivity(Intent(this, NudgeActivity::class.java).putExtra("why", "You've swiped past 15 videos without stopping."))
+            "float", "run" -> {
+                // Open another app, then have the floating Pip speak up over it.
+                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val run = i?.getStringExtra("show") == "run"
+                window.decorView.postDelayed({ PipService.instance?.demo(run) }, 2500)
+            }
         }
     }
 
-    private fun say(text: String) { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pip") }
+    private fun say(text: String) {
+        if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pip") != TextToSpeech.SUCCESS) {
+            // No voice available: still animate the mouth for a moment.
+            talking.value = true
+            window.decorView.postDelayed({ talking.value = false }, 600L + text.length * 55L)
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -116,11 +158,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PipApp(tab: MutableState<String>, a11yOn: Boolean, speak: (String) -> Unit) {
+fun PipApp(tab: MutableState<String>, a11yOn: Boolean, talking: Boolean, speak: (String) -> Unit) {
     val v = Store.version.intValue
     Scaffold(
         containerColor = Color.White,
-        topBar = { Header(v) },
+        topBar = { Header(v, compact = tab.value == "chat") },
         bottomBar = {
             NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                 listOf(
@@ -146,26 +188,28 @@ fun PipApp(tab: MutableState<String>, a11yOn: Boolean, speak: (String) -> Unit) 
                 "insights" -> InsightsScreen(v)
                 "progress" -> ProgressScreen(v)
                 "settings" -> SettingsScreen(v, a11yOn)
-                else -> ChatScreen(v, a11yOn, speak) { tab.value = it }
+                else -> ChatScreen(v, a11yOn, talking, speak) { tab.value = it }
             }
         }
     }
 }
 
 @Composable
-private fun Header(v: Int) {
+private fun Header(v: Int, compact: Boolean) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val running = Store.focusKind
     LaunchedEffect(running) { while (running != null) { delay(1000); now = System.currentTimeMillis() } }
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(BlueSoft), contentAlignment = Alignment.Center) {
-                PipPet(Store.mood(), Store.level(), Modifier.size(38.dp))
+            if (!compact) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(BlueSoft), contentAlignment = Alignment.Center) {
+                    PipPet(Store.mood(), Store.level(), Modifier.size(46.dp))
+                }
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Pip", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text("Pip", fontSize = 22.sp, fontFamily = Display, fontWeight = FontWeight.Bold, color = Ink)
                 Text(Store.moodLine(), fontSize = 13.sp, color = Muted)
             }
             Text("Level ${Store.level()}", fontSize = 13.sp, color = Blue, fontWeight = FontWeight.SemiBold)
@@ -179,7 +223,7 @@ private fun Header(v: Int) {
             ) {
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                     Text(if (running == Grow.BOOK) "Reading “${Store.bookName}”" else "Working on “${Store.projectName}”", color = Color.White, fontSize = 13.sp)
-                    Text("%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text("%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60), color = Color.White, fontSize = 22.sp, fontFamily = Display, fontWeight = FontWeight.Bold)
                 }
                 TextButton(onClick = {
                     val m = Store.endFocus()
@@ -195,7 +239,7 @@ private fun Header(v: Int) {
 }
 
 @Composable
-fun ChatScreen(v: Int, a11yOn: Boolean, speak: (String) -> Unit, goTab: (String) -> Unit) {
+fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Unit, goTab: (String) -> Unit) {
     val ctx = LocalContext.current
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -205,7 +249,7 @@ fun ChatScreen(v: Int, a11yOn: Boolean, speak: (String) -> Unit, goTab: (String)
         Store.addChat(false, text.trim())
         val r = Brain.reply(ctx, text)
         Store.addChat(true, r)
-        if (voice) speak(r)
+        speak(r)
     }
 
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -213,7 +257,16 @@ fun ChatScreen(v: Int, a11yOn: Boolean, speak: (String) -> Unit, goTab: (String)
         if (!heard.isNullOrBlank()) send(heard, voice = true)
     }
 
-    LaunchedEffect(Unit) { if (Store.chat.isEmpty()) Store.addChat(true, Brain.greeting()) }
+    fun mic() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to Pip")
+        try { listen.launch(i) } catch (e: ActivityNotFoundException) { toast(ctx, "Voice input isn't available on this phone.") }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Store.chat.isEmpty()) { val g = Brain.greeting(); Store.addChat(true, g); speak(g) }
+    }
     LaunchedEffect(Store.chat.size) { if (Store.chat.isNotEmpty()) list.animateScrollToItem(0) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -221,6 +274,16 @@ fun ChatScreen(v: Int, a11yOn: Boolean, speak: (String) -> Unit, goTab: (String)
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp).clip(RoundedCornerShape(14.dp)).background(BlueSoft)
                 .clickable { goTab("settings") }.padding(14.dp)
         ) { Text("Pip isn't switched on yet. Tap here to finish setup.", color = BlueDeep, fontSize = 14.sp) }
+
+        // Pip, big and front and centre. Tap to talk.
+        Box(
+            Modifier.fillMaxWidth().padding(top = 6.dp).clickable(remember { MutableInteractionSource() }, null) { mic() },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(148.dp).clip(CircleShape).background(BlueSoft), contentAlignment = Alignment.Center) {
+                PipPet(Store.mood(), Store.level(), Modifier.size(128.dp), talking = talking)
+            }
+        }
 
         val msgs = Store.chat.toList().asReversed()
         LazyColumn(
@@ -254,12 +317,7 @@ fun ChatScreen(v: Int, a11yOn: Boolean, speak: (String) -> Unit, goTab: (String)
             )
             Spacer(Modifier.width(8.dp))
             if (input.isBlank()) IconButton(
-                onClick = {
-                    val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to Pip")
-                    try { listen.launch(i) } catch (e: ActivityNotFoundException) { toast(ctx, "Voice input isn't available on this phone.") }
-                },
+                onClick = { mic() },
                 modifier = Modifier.size(52.dp).clip(CircleShape).background(Blue)
             ) { Icon(PipIcons.Mic, "Speak to Pip", tint = Color.White) }
             else IconButton(

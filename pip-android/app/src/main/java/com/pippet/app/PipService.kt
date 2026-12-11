@@ -44,6 +44,12 @@ class PipService : AccessibilityService() {
     private var ticks = 0
     private var site: String? = null
     private val launchers = mutableSetOf<String>()
+    private var floater: Floater? = null
+    private var stayPkg: String? = null
+    private var staySec = 0               // seconds in the current app without leaving
+    private var nextCheck = 0             // when Pip next checks in, in staySec
+    private var tucked: String? = null    // app where you long-pressed Pip away
+    private var offered: String? = null   // place Pip last suggested
 
     private val tick = object : Runnable {
         override fun run() {
@@ -59,11 +65,18 @@ class PipService : AccessibilityService() {
         getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { ignore.add(it.packageName) }
         packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .forEach { launchers.add(it.activityInfo.packageName) }
+        floater = Floater(this).also { f ->
+            f.onHeard = { heard -> answer(heard) }
+            f.onTuck = { tucked = current; f.hide(); say("Okay, I'll give you space in this app.") }
+        }
+        instance = this
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
 
     override fun onDestroy() {
+        instance = null
+        floater?.destroy()
         handler.removeCallbacks(tick)
         Store.save()
         super.onDestroy()
@@ -74,7 +87,14 @@ class PipService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
         when (e.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (pkg !in ignore) onForeground(pkg)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg == packageName) {
+                    // Pip's own floating window and listening screen don't count as switching apps.
+                    val cls = e.className?.toString() ?: return
+                    if (!cls.endsWith("Activity") || cls.endsWith("TalkActivity")) return
+                }
+                if (pkg !in ignore) onForeground(pkg)
+            }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (pkg == current && Store.isLimited(pkg)) onScroll(e)
         }
     }
@@ -84,6 +104,10 @@ class PipService : AccessibilityService() {
         val now = System.currentTimeMillis()
         current?.let { leftAt[it] = now }
         current = pkg
+        val awayAny = now - (leftAt[pkg] ?: 0L)
+        if (pkg != stayPkg || awayAny > 60_000) { stayPkg = pkg; staySec = 0; nextCheck = 10 * 60 }
+        if (pkg != tucked) tucked = null
+        updateFloat()
         if (!Store.isLimited(pkg)) return
 
         val away = now - (leftAt[pkg] ?: 0L)
@@ -113,7 +137,7 @@ class PipService : AccessibilityService() {
             swipes++; lastSwipe = now
         } else if (dy < 0 && now - lastBack > 700) {
             backs++; lastBack = now
-            if (backs == 2) say("Scrolling back to watch the same ones again? That usually means it's time to switch.")
+            if (backs == 2) pip("Watching the same ones again? What are you looking for?", Mood.CURIOUS, ask = true)
         }
         if (swipes >= 15 && !swipeNudged) { swipeNudged = true; nudge("You've swiped past $swipes videos without stopping.") }
         if (backs >= 4 && !backNudged) { backNudged = true; nudge("You keep going back to rewatch the same videos.") }
@@ -122,7 +146,10 @@ class PipService : AccessibilityService() {
     private fun step() {
         Store.ensureToday()
         val pkg = current
+        if (!power.isInteractive) floater?.hide()
         if (power.isInteractive && pkg != null) {
+            if (floater?.visible == false) updateFloat()
+            if (pkg !in launchers && pkg != packageName) checkIn(pkg)
             if (pkg !in launchers) {
                 Store.appSec[pkg] = (Store.appSec[pkg] ?: 0) + 1
                 val h = LocalTime.now().hour
@@ -149,7 +176,7 @@ class PipService : AccessibilityService() {
             }
             if (pkg == Store.biblePkg) Store.growSec[Grow.BIBLE] = (Store.growSec[Grow.BIBLE] ?: 0) + 1
         }
-        Store.autoTick().forEach { say("Pip ticked off “${it.text}” for you!") }
+        Store.autoTick().forEach { pip("I ticked off “${it.text}” for you. Nice!", Mood.HAPPY) }
         evening()
         if (++ticks % 15 == 0) Store.save()
     }
@@ -160,9 +187,9 @@ class PipService : AccessibilityService() {
         val r = used / (l * 60f)
         val w = Store.warned.getOrPut(p) { mutableSetOf() }
         val n = Store.label(p)
-        if (r >= .5f && w.add(50)) say("Halfway through $n today. I'm still bouncy!")
-        if (r >= .8f && w.add(80)) say("*yawn* Only ${Store.leftMin(p)} minutes of $n left.")
-        if (l * 60 - used <= 300 && r < 1f && w.add(95)) say("5 minutes until bedtime for $n. Finish this one?")
+        if (r >= .5f && w.add(50)) pip("Halfway through your $n time today.", Mood.CURIOUS)
+        if (r >= .8f && w.add(80)) pip("Only ${Store.leftMin(p)} minutes of $n left. Getting sleepy…", Mood.WORRIED)
+        if (l * 60 - used <= 300 && r < 1f && w.add(95)) pip("5 minutes until $n goes to bed. Start wrapping up.", Mood.WORRIED, run = true)
     }
 
     private fun evening() {
@@ -176,6 +203,7 @@ class PipService : AccessibilityService() {
     }
 
     private fun block(pkg: String) {
+        if (System.currentTimeMillis() - lastBlock > 60_000) pip("Time to go off ${Store.label(pkg)}${Store.hi()}. See you tomorrow!", Mood.SLEEPY)
         lastBlock = System.currentTimeMillis()
         performGlobalAction(GLOBAL_ACTION_HOME)
         startActivity(
@@ -188,6 +216,12 @@ class PipService : AccessibilityService() {
     private fun nudge(why: String) {
         val p = current ?: return
         if (System.currentTimeMillis() < Store.snoozeUntil || Store.isLocked(p)) return
+        if (floater?.visible == true) {
+            val go = Store.myChannels().first()
+            offered = go
+            pip("$why Is this helping you? Or shall we ${channelButton(go).lowercase()}?", Mood.WORRIED, ask = true, go = go, run = true)
+            return
+        }
         startActivity(
             Intent(this, NudgeActivity::class.java)
                 .putExtra("why", why)
@@ -205,29 +239,100 @@ class PipService : AccessibilityService() {
 
     private fun say(msg: String) = Toast.makeText(this, "Pip: $msg", Toast.LENGTH_LONG).show()
 
-    private fun notify(msg: String) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) { say(msg); return }
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("pip", "Pip reminders", NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(
-            this, 1,
-            Intent(this, MainActivity::class.java).putExtra("tab", "tasks").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val n = NotificationCompat.Builder(this, "pip")
-            .setSmallIcon(R.drawable.ic_stat_pip)
-            .setContentTitle("Pip: how's your list?")
-            .setContentText(msg)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(8, n)
+    /** Pip speaks through the floating buddy if it's on screen, otherwise a short message. */
+    private fun pip(msg: String, face: Mood, ask: Boolean = false, go: String? = null, run: Boolean = false) {
+        val f = floater
+        if (f != null && f.visible) f.say(msg, face, ask, go, run) else say(msg)
+    }
+
+    /** Show the buddy in ordinary apps; hide it on the home screen, in Pip itself and on the lock screen. */
+    private fun updateFloat() {
+        val f = floater ?: return
+        val p = current
+        val show = Store.floatOn && Store.onboarded && power.isInteractive && p != null &&
+            p !in launchers && p != packageName && p != tucked && !Store.isLocked(p)
+        if (show) f.show() else f.hide()
+    }
+
+    private val pulls = setOf("Social", "Video", "Games", "Browsing", "News")
+
+    /** The longer you stay in a feed-type app, the more Pip checks in: curious, then running round the corners. */
+    private fun checkIn(p: String) {
+        if (p != stayPkg) return
+        staySec++
+        if (staySec < nextCheck) return
+        if (!(Store.isLimited(p) || Store.categoryOf(p) in pulls) || p == Store.biblePkg) { nextCheck = Int.MAX_VALUE; return }
+        if (System.currentTimeMillis() < Store.snoozeUntil) return
+        val min = staySec / 60
+        val n = Store.label(p)
+        val go = Store.myChannels().first()
+        when {
+            min < Store.checkInMin -> {
+                pip("You've been on $n for $min minutes${Store.hi()}. What are you looking at?", Mood.CURIOUS, ask = true)
+                nextCheck = Store.checkInMin * 60
+            }
+            min < Store.checkInMin + 10 -> {
+                offered = go
+                pip("$min minutes on $n. Is this something you're benefiting from?", Mood.WORRIED, ask = true, go = go, run = true)
+                nextCheck = staySec + 10 * 60
+            }
+            else -> {
+                offered = go
+                pip("Still here after $min minutes! Let's ${channelButton(go).lowercase()} instead?", Mood.WORRIED, ask = true, go = go, run = true)
+                nextCheck = staySec + 10 * 60
+            }
+        }
+    }
+
+    /** Debug builds only, for CI screenshots: Pip speaks up over whatever app is open. */
+    fun demo(run: Boolean) {
+        val f = floater ?: return
+        f.show()
+        if (run) f.say("Still here after 30 minutes! Let's open my Bible instead?", Mood.WORRIED, go = Grow.BIBLE, run = true)
+        else f.say("You've been on TikTok for 20 minutes${Store.hi()}. Is this something you're benefiting from?", Mood.WORRIED, go = Grow.BIBLE)
+    }
+
+    /** What Pip says back when you answer it out loud. The exchange is also kept in the chat. */
+    private fun answer(heard: String) {
+        val s = heard.lowercase()
+        fun has(vararg w: String) = w.any { Regex("\\b$it\\b").containsMatchIn(s) }
+        val go = offered ?: Store.myChannels().first()
+        val no = has("no", "not", "nah", "nope", "don't", "dont", "never")
+        var face = Mood.HAPPY
+        var ask = false
+        var offer: String? = null
+        val reply = when {
+            has("five more", "5 more", "later", "one more", "few more", "give me", "wait") -> {
+                Store.snoozeUntil = System.currentTimeMillis() + 5 * 60_000
+                face = Mood.CURIOUS
+                "Okay, 5 more minutes. I'll be right here watching the clock."
+            }
+            has("let's go", "lets go", "okay", "ok", "sure", "fine", "alright", "take me", "open it", "go") && !no -> {
+                offered = null
+                handler.postDelayed({ goTo(this, go) }, 1500)
+                "Let's go! Proud of you."
+            }
+            no || has("nothing", "bored", "boring", "scrolling", "relaxing", "chilling", "killing time", "wasting", "random", "memes", "funny") -> {
+                offered = go; offer = go; ask = true; face = Mood.CURIOUS
+                "Thanks for being honest${Store.hi()}. A short break is fine, but how about we ${channelButton(go).lowercase()}?"
+            }
+            has("yes", "yeah", "yep", "learning", "learn", "studying", "study", "work", "research", "tutorial", "course", "lecture",
+                "sermon", "helpful", "useful", "important", "news", "recipe", "class") -> {
+                nextCheck = staySec + 15 * 60
+                "Good, that sounds worth it. I'll check back in 15 minutes."
+            }
+            else -> Brain.reply(this, heard)
+        }
+        Store.addChat(false, heard)
+        Store.addChat(true, reply)
+        pip(reply, face, ask = ask, go = offer)
     }
 
     companion object {
+        /** The running service, so Settings can update the buddy right away. */
+        var instance: PipService? = null
+        fun refreshFloat() { instance?.updateFloat() }
+
         private const val NUDGE_EVERY = 600 // seconds of non-stop scrolling between nudges
 
         private val BROWSERS = mapOf(
