@@ -656,7 +656,7 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
                         pend < 0 -> "\nNo limit from tomorrow"
                         else -> "\n$pend min from tomorrow"
                     },
-                    onClick = if (pend != null) ({ Store.pending.remove(p); Store.save(); toast(ctx, "Change for tomorrow cancelled.") }) else null
+                    onClick = { dialog = "app:$p" }
                 ) {
                     Stepper("$cur min",
                         onMinus = { Store.lower(p) },
@@ -667,7 +667,7 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
             if (apps.isNotEmpty()) Divider()
             SRow("Add an app", onClick = { dialog = "limit" }) { Icon(PipIcons.Plus, null, tint = Blue) }
         }
-        Note("Lowering a limit works right away. Raising one only starts tomorrow. Tap an app to cancel tomorrow's change.")
+        Note("Lowering a limit works right away. Raising or removing one only starts tomorrow. Tap an app for more.")
 
         Group("Where Pip sends you") {
             SRow("Bible app", onClick = { dialog = "bible" }) { Value(Store.biblePkg?.let { Store.label(it) } ?: "Choose", on = Store.biblePkg == null) }
@@ -725,6 +725,35 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
             Store.addLimit(p); dialog = null
             toast(ctx, "${Store.label(p)} gets 30 minutes a day. You can lower it now.")
         }
+        else -> if (dialog?.startsWith("app:") == true) {
+            val p = dialog!!.removePrefix("app:")
+            val pend = Store.pending[p]
+            AlertDialog(
+                onDismissRequest = { dialog = null }, containerColor = Color.White,
+                title = { Heading(Store.label(p), size = 20) },
+                text = {
+                    Text(
+                        when {
+                            pend == null -> "Stop limiting ${Store.label(p)}? To keep you honest, this starts tomorrow. Today's limit stays."
+                            pend < 0 -> "${Store.label(p)} stops being limited tomorrow."
+                            else -> "${Store.label(p)} gets $pend min from tomorrow."
+                        }, color = Ink
+                    )
+                },
+                confirmButton = {
+                    if (pend == null) TextButton(onClick = {
+                        Store.pending[p] = -1; Store.save(); dialog = null
+                        toast(ctx, "From tomorrow, Pip stops limiting ${Store.label(p)}.")
+                    }) { Text("Stop limiting from tomorrow") }
+                    else TextButton(onClick = { Store.pending.remove(p); Store.save(); dialog = null; toast(ctx, "Change for tomorrow cancelled.") }) {
+                        Text("Cancel this change")
+                    }
+                },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Close", color = Muted) } }
+            )
+        }
+    }
+    when (dialog) {
         "logout" -> AlertDialog(
             onDismissRequest = { dialog = null }, containerColor = Color.White,
             title = { Heading("Log out of Pip?", size = 20) },
