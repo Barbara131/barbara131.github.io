@@ -23,10 +23,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
 
-private val BodyC = Color(0xFFFF7657)
-private val DarkC = Color(0xFFE85D40)
-private val BellyC = Color(0xFFFFB39E)
-private val MouthC = Color(0xFF9B2C2C)
+private val BodyC = Color(0xFF3B82F6)
+private val DarkC = Color(0xFF2563EB)
+private val BellyC = Color(0xFFDBEAFE)
+private val MouthC = Color(0xFF1E3A8A)
 
 /** Pip, drawn on a 120 x 120 grid. Grows ears at level 3 and a tail at level 6. */
 @Composable
@@ -42,7 +42,7 @@ fun PipPet(mood: Mood, level: Int, modifier: Modifier = Modifier) {
                 translate(left = (size.width - 120 * u) / 2, top = (size.height - 120 * u) / 2)
                 scale(u, u, pivot = Offset.Zero)
             }) {
-                drawOval(Color(0x2A000000), topLeft = Offset(60 - 30 * s, 105f), size = Size(60 * s, 10f))
+                drawOval(Color(0x1A0F172A), topLeft = Offset(60 - 30 * s, 105f), size = Size(60 * s, 10f))
                 withTransform({ scale(s * b, s / b, pivot = Offset(60f, 108f)) }) { drawPip(mood, stage) }
             }
         }
@@ -81,8 +81,8 @@ private fun DrawScope.drawPip(m: Mood, stage: Int) {
     }, BodyC)
     stroke(path { moveTo(30f, 52f); cubicTo(33f, 38f, 44f, 28f, 58f, 27f) }, 5f, Color(0x73FFFFFF))
     oval(BellyC, 60f, 86f, 23f, 16f)
-    oval(Color(0x73FF4F7A), 38f, 68f, 6f, 4f)
-    oval(Color(0x73FF4F7A), 82f, 68f, 6f, 4f)
+    oval(Color(0x66BFDBFE), 38f, 68f, 6f, 4f)
+    oval(Color(0x66BFDBFE), 82f, 68f, 6f, 4f)
 
     when (m) {
         Mood.HAPPY -> {
@@ -106,7 +106,7 @@ private fun DrawScope.drawPip(m: Mood, stage: Int) {
         Mood.SAD -> {
             stroke(path { moveTo(40f, 49f); lineTo(52f, 53f); moveTo(80f, 49f); lineTo(68f, 53f) }, 3f)
             drawCircle(Ink, 5f, Offset(48f, 59f)); drawCircle(Ink, 5f, Offset(72f, 59f))
-            drawPath(path { moveTo(80f, 64f); quadraticBezierTo(83f, 70f, 80f, 73f); quadraticBezierTo(77f, 70f, 80f, 64f); close() }, Color(0xFF6CC4FF))
+            drawPath(path { moveTo(80f, 64f); quadraticBezierTo(83f, 70f, 80f, 73f); quadraticBezierTo(77f, 70f, 80f, 64f); close() }, Color(0xFF93C5FD))
             stroke(path { moveTo(53f, 76f); quadraticBezierTo(60f, 70f, 67f, 76f) }, 3f)
         }
     }

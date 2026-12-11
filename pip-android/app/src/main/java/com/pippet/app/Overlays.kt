@@ -77,13 +77,13 @@ fun LockScreen(pkg: String, v: Int, onHome: () -> Unit, onGo: (String) -> Unit) 
     val name = Store.label(pkg)
     val tries = Store.tries[pkg] ?: 0
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Night, Color(0xFF3B2A66))))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Navy, BlueDeep)))
             .systemBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         PipPet(if (tries > 0) Mood.SAD else Mood.SLEEP, Store.level(), Modifier.size(150.dp))
-        Text("$name is tucked in for the night", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text("$name is tucked in for the night", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Text(
             "You used all ${Store.limits[pkg] ?: 0} minutes for today. Pip put $name to bed until midnight.",
             color = Color(0xEEFFFFFF), textAlign = TextAlign.Center
@@ -93,13 +93,13 @@ fun LockScreen(pkg: String, v: Int, onHome: () -> Unit, onGo: (String) -> Unit) 
             color = Color.White, textAlign = TextAlign.Center,
             modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x1AFFFFFF)).padding(10.dp)
         )
-        Text("No snooze. No “15 more minutes”.", color = Sun, fontWeight = FontWeight.Bold)
+        Text("No snooze. No “15 more minutes”.", color = BlueMid, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text("Where Pip suggests you go instead", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         PlacesList(dark = true, onGo = onGo)
         Button(
             onClick = onHome, modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Sun, contentColor = Ink)
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Blue)
         ) { Text("Go home", fontWeight = FontWeight.Bold) }
     }
 }
@@ -130,7 +130,7 @@ class NudgeActivity : ComponentActivity() {
 @Composable
 fun NudgeSheet(why: String, onGo: (String) -> Unit, onRest: () -> Unit, onDismiss: () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(Color(0x88000000))
+        Modifier.fillMaxSize().background(Color(0x660B1B3F))
             .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
@@ -143,16 +143,16 @@ fun NudgeSheet(why: String, onGo: (String) -> Unit, onRest: () -> Unit, onDismis
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PipPet(Mood.OK, Store.level(), Modifier.size(64.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("Ready to get back on track?", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("Ready to get back on track?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             }
             Text(
                 why, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF6CC)).padding(8.dp)
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BlueSoft).padding(8.dp)
             )
             Text("Resting is good. When you're ready, here's somewhere better to put your energy:", fontSize = 14.sp, color = Ink)
             PlacesList(dark = false, onGo = onGo)
             TextButton(onClick = onRest, modifier = Modifier.fillMaxWidth()) {
-                Text("I'm resting. 5 more minutes", color = Soft, fontWeight = FontWeight.Bold)
+                Text("I'm resting. 5 more minutes", color = Muted)
             }
         }
     }

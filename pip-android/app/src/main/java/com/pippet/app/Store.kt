@@ -2,7 +2,7 @@ package com.pippet.app
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import androidx.compose.runtime.mutableIntStateOf
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,7 +15,16 @@ enum class Mood { HAPPY, OK, SLEEPY, SLEEP, SAD }
 
 class Task(val id: Long, var text: String, var major: Boolean, var done: Boolean, var link: String?, var goal: Int)
 
-class DayRecord(val date: String, val scrollMin: Int, val limitMin: Int, val limitHit: Boolean, val growMin: Int, val taskPct: Int)
+/** One finished day, kept for the long-term Progress screen. App and site maps hold minutes, keyed by name. */
+class DayRecord(
+    val date: String, val screenMin: Int, val scrollMin: Int, val limitMin: Int, val limitHit: Boolean,
+    val growMin: Int, val taskPct: Int, val tasksDone: Int, val tasksTotal: Int, val goalMet: Boolean,
+    val apps: Map<String, Int>, val sites: Map<String, Int>, val cats: Map<String, Int>,
+)
+
+class DoneItem(val date: String, val text: String, val major: Boolean)
+
+class ChatMsg(val fromPip: Boolean, val text: String)
 
 class Sugg(val text: String, val link: String?, val goal: Int, val major: Boolean)
 
@@ -44,10 +53,15 @@ fun ordinal(n: Int): String {
     return "$n$suffix"
 }
 
+fun hourLabel(h: Int): String {
+    val x = ((h % 24) + 24) % 24
+    return when { x == 0 -> "12 AM"; x < 12 -> "$x AM"; x == 12 -> "12 PM"; else -> "${x - 12} PM" }
+}
+
 fun stageOf(level: Int) = when { level < 3 -> 0; level < 6 -> 1; else -> 2 }
 val stageNames = listOf("Baby", "Kid", "Grown")
 
-/** Everything Pip remembers. Lives in one process; both the UI and the accessibility service use it on the main thread. */
+/** Everything Pip remembers. One process; the UI and the accessibility service both use it on the main thread. */
 object Store {
     private lateinit var prefs: SharedPreferences
     private lateinit var app: Context
@@ -59,7 +73,10 @@ object Store {
     var date = ""
     val limits = mutableMapOf<String, Int>()      // package -> minutes per day
     val pending = mutableMapOf<String, Int>()     // package -> minutes from tomorrow (-1 = stop limiting)
-    val usedSec = mutableMapOf<String, Int>()
+    val usedSec = mutableMapOf<String, Int>()     // limited apps only
+    val appSec = mutableMapOf<String, Int>()      // every app, today
+    val siteSec = mutableMapOf<String, Int>()     // websites, today
+    val hourSec = IntArray(24)
     val opens = mutableMapOf<String, Int>()
     val tries = mutableMapOf<String, Int>()
     val warned = mutableMapOf<String, MutableSet<Int>>()
@@ -68,6 +85,7 @@ object Store {
     var streak = 0
     var planned = false
     var eveSent = false
+    var trackSites = true
     var bookName = "My book"
     var projectName = "My project"
     var biblePkg: String? = null
@@ -75,12 +93,20 @@ object Store {
     var focusStart = 0L
     val tasks = mutableListOf<Task>()
     val history = mutableListOf<DayRecord>()
+    val doneLog = mutableListOf<DoneItem>()
+    val chat = mutableListOf<ChatMsg>()
     var report: String? = null
     var reportGain = 0
     var nextId = 1L
+    var rewardName = ""
+    var rewardTarget = 200
+    var rewardYear = LocalDate.now().year
+    var rewardClaimed = false
 
     /** Not saved: "I'm resting" quiets nudges for a few minutes. */
     var snoozeUntil = 0L
+    private val labelCache = mutableMapOf<String, String>()
+    private val catCache = mutableMapOf<String, String>()
 
     val suggestions = listOf(
         Sugg("Morning Bible reading", Grow.BIBLE, 15, true),
@@ -105,14 +131,44 @@ object Store {
     }
 
     fun today(): String = LocalDate.now().toString()
-
     fun bump() { version.intValue++ }
 
-    fun label(pkg: String): String = try {
-        val pm = app.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: PackageManager.NameNotFoundException) {
-        pkg
+    fun label(pkg: String): String = labelCache.getOrPut(pkg) {
+        try {
+            val pm = app.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) {
+            pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private val known = mapOf(
+        "com.zhiliaoapp.musically" to "Social", "com.ss.android.ugc.trill" to "Social", "com.instagram.android" to "Social",
+        "com.facebook.katana" to "Social", "com.snapchat.android" to "Social", "com.twitter.android" to "Social",
+        "com.instagram.barcelona" to "Social", "com.reddit.frontpage" to "Social", "com.pinterest" to "Social",
+        "com.google.android.youtube" to "Video", "com.netflix.mediaclient" to "Video", "com.amazon.avod.thirdpartyclient" to "Video",
+        "com.android.chrome" to "Browsing", "com.sec.android.app.sbrowser" to "Browsing", "org.mozilla.firefox" to "Browsing",
+        "com.opera.browser" to "Browsing", "com.brave.browser" to "Browsing", "com.microsoft.emmx" to "Browsing",
+        "com.whatsapp" to "Messaging", "org.telegram.messenger" to "Messaging", "com.google.android.apps.messaging" to "Messaging",
+        "com.samsung.android.messaging" to "Messaging", "com.google.android.gm" to "Messaging",
+        "com.samsung.android.app.notes" to "Productive", "com.google.android.keep" to "Productive",
+    )
+
+    fun categoryOf(p: String): String {
+        if (p == biblePkg) return "Growing"
+        known[p]?.let { return it }
+        return catCache.getOrPut(p) {
+            try {
+                when (app.packageManager.getApplicationInfo(p, 0).category) {
+                    ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+                    ApplicationInfo.CATEGORY_VIDEO -> "Video"
+                    ApplicationInfo.CATEGORY_GAME -> "Games"
+                    ApplicationInfo.CATEGORY_NEWS -> "News"
+                    ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productive"
+                    else -> "Other"
+                }
+            } catch (e: Exception) { "Other" }
+        }
     }
 
     // ---------- numbers ----------
@@ -134,11 +190,24 @@ object Store {
     }
     fun growTotalMin() = Grow.ALL.sumOf { growMin(it) }
     fun scrollTotalMin() = usedSec.values.sum() / 60
+    fun screenMinToday() = appSec.values.sum() / 60
+
+    fun topApps(n: Int): List<Pair<String, Int>> =
+        appSec.entries.sortedByDescending { it.value }.take(n).map { label(it.key) to it.value / 60 }.filter { it.second > 0 }
+    fun topSites(n: Int): List<Pair<String, Int>> =
+        siteSec.entries.sortedByDescending { it.value }.take(n).map { it.key to it.value / 60 }.filter { it.second > 0 }
+    fun catsToday(): Map<String, Int> =
+        appSec.entries.groupBy({ categoryOf(it.key) }, { it.value }).mapValues { it.value.sum() / 60 }.filter { it.value > 0 }
 
     fun taskStat(): TaskStat {
         val n = tasks.size
         val d = tasks.count { it.done }
         return TaskStat(n, d, if (n == 0) 0 else d * 100 / n, tasks.filter { it.major && !it.done })
+    }
+
+    fun goalDaysThisYear(): Int {
+        val y = LocalDate.now().year.toString()
+        return history.count { it.goalMet && it.date.startsWith(y) } + if (taskStat().met) 1 else 0
     }
 
     private fun worst(): Pair<String?, Float> {
@@ -160,11 +229,18 @@ object Store {
         val (p, r) = worst()
         val n = p?.let { label(it) } ?: ""
         return when {
-            p == null || r < .5f -> "Pip is bouncy. Plenty of time left today."
-            r < .8f -> "Pip is content. Over halfway through $n."
-            r < 1f -> "Pip is yawning… $n is almost done for today."
-            else -> "Shh. Pip tucked $n into bed until tomorrow."
+            p == null || r < .5f -> "Feeling bouncy"
+            r < .8f -> "Over halfway through $n"
+            r < 1f -> "Yawning… $n is almost done"
+            else -> "$n is asleep till tomorrow"
         }
+    }
+
+    // ---------- chat ----------
+    fun addChat(fromPip: Boolean, text: String) {
+        chat.add(ChatMsg(fromPip, text))
+        while (chat.size > 80) chat.removeAt(0)
+        save()
     }
 
     // ---------- limits ----------
@@ -193,9 +269,11 @@ object Store {
     }
 
     // ---------- tasks ----------
-    fun addTask(text: String, major: Boolean, link: String?, goal: Int) {
-        tasks.add(Task(nextId++, text, major, false, link, if (link == null) 0 else goal))
+    fun addTask(text: String, major: Boolean, link: String?, goal: Int): Task {
+        val t = Task(nextId++, text, major, false, link, if (link == null) 0 else goal)
+        tasks.add(t)
         save()
+        return t
     }
 
     fun importLines(text: String): Int {
@@ -238,8 +316,15 @@ object Store {
         val ts = taskStat()
         val gm = growTotalMin()
         val hit = limits.keys.filter { isLocked(it) }
-        history.add(DayRecord(date, scrollTotalMin(), limits.values.sum(), hit.isNotEmpty(), gm, ts.pct))
-        while (history.size > 6) history.removeAt(0)
+        history.add(
+            DayRecord(
+                date, screenMinToday(), scrollTotalMin(), limits.values.sum(), hit.isNotEmpty(), gm, ts.pct, ts.done, ts.n, ts.met,
+                topApps(8).toMap(), topSites(8).toMap(), catsToday()
+            )
+        )
+        while (history.size > 800) history.removeAt(0)
+        tasks.filter { it.done }.forEach { doneLog.add(DoneItem(date, it.text, it.major)) }
+        while (doneLog.size > 5000) doneLog.removeAt(0)
 
         var gain = 0
         val sb = StringBuilder()
@@ -248,18 +333,18 @@ object Store {
             if (hit.isEmpty()) { gain += 15; streak++ } else streak = 0
             sb.append(
                 if (hit.isEmpty()) "You stayed under every limit. Streak: $streak days. "
-                else "Pip had to put ${hit.joinToString(" and ") { label(it) }} to bed. The streak starts again today. "
+                else "I had to put ${hit.joinToString(" and ") { label(it) }} to bed. The streak starts again today. "
             )
         }
         val gxp = min(40, gm / 2)
         gain += gxp
-        sb.append("You spent ${fmtMin(gm)} growing (+$gxp XP).")
+        sb.append("You spent ${fmtMin(gm)} growing.")
         if (ts.n > 0) {
-            if (ts.met) { gain += 25; sb.append(" Tasks: ${ts.done} of ${ts.n}, every major one done. +25 XP!") }
-            else sb.append(" Tasks: ${ts.done} of ${ts.n} (${ts.pct}%). Unfinished ones carry over to today.")
+            if (ts.met) { gain += 25; sb.append(" Tasks: ${ts.done} of ${ts.n}, every major one done!") }
+            else sb.append(" Tasks: ${ts.done} of ${ts.n}. Unfinished ones carried over.")
         }
         xp += gain
-        if (level() > before) sb.append(" Pip reached level ${level()}!")
+        if (level() > before) sb.append(" I reached level ${level()}!")
         for ((p, v) in pending) {
             if (v < 0) { limits.remove(p); sb.append(" ${label(p)} is no longer limited.") }
             else if (limits.containsKey(p) && v != limits[p]) { limits[p] = v; sb.append(" ${label(p)} is now $v min.") }
@@ -268,9 +353,11 @@ object Store {
         report = sb.toString()
         reportGain = gain
         tasks.removeAll { it.done }
-        usedSec.clear(); opens.clear(); tries.clear(); warned.clear(); growSec.clear()
+        usedSec.clear(); appSec.clear(); siteSec.clear(); hourSec.fill(0)
+        opens.clear(); tries.clear(); warned.clear(); growSec.clear(); chat.clear()
         planned = false
         eveSent = false
+        if (rewardYear != LocalDate.now().year) { rewardYear = LocalDate.now().year; rewardClaimed = false }
         date = today()
         save()
     }
@@ -278,15 +365,21 @@ object Store {
     // ---------- persistence ----------
     private fun Map<String, Int>.toJson() = JSONObject().also { o -> forEach { (k, v) -> o.put(k, v) } }
     private fun JSONObject.intoMap(m: MutableMap<String, Int>) { m.clear(); keys().forEach { m[it] = optInt(it) } }
+    private fun JSONObject?.toMap(): Map<String, Int> {
+        val m = mutableMapOf<String, Int>(); this?.intoMap(m); return m
+    }
 
     fun save() {
         if (!loaded) return
         val o = JSONObject()
         o.put("date", date); o.put("xp", xp); o.put("streak", streak); o.put("planned", planned); o.put("eveSent", eveSent)
+        o.put("trackSites", trackSites)
         o.put("book", bookName); o.put("project", projectName); o.put("bible", biblePkg ?: "")
         o.put("focusKind", focusKind ?: ""); o.put("focusStart", focusStart)
         o.put("report", report ?: ""); o.put("reportGain", reportGain); o.put("nextId", nextId)
+        o.put("rewardName", rewardName); o.put("rewardTarget", rewardTarget); o.put("rewardYear", rewardYear); o.put("rewardClaimed", rewardClaimed)
         o.put("limits", limits.toJson()); o.put("pending", pending.toJson()); o.put("used", usedSec.toJson())
+        o.put("apps", appSec.toJson()); o.put("sites", siteSec.toJson()); o.put("hours", JSONArray(hourSec.toList()))
         o.put("opens", opens.toJson()); o.put("tries", tries.toJson()); o.put("grow", growSec.toJson())
         o.put("warned", JSONObject().also { w -> warned.forEach { (k, v) -> w.put(k, JSONArray(v.toList())) } })
         o.put("tasks", JSONArray().also { a ->
@@ -296,9 +389,16 @@ object Store {
         })
         o.put("hist", JSONArray().also { a ->
             history.forEach { h ->
-                a.put(JSONObject().put("date", h.date).put("scroll", h.scrollMin).put("limit", h.limitMin).put("hit", h.limitHit).put("grow", h.growMin).put("tasks", h.taskPct))
+                a.put(
+                    JSONObject().put("date", h.date).put("screen", h.screenMin).put("scroll", h.scrollMin).put("limit", h.limitMin)
+                        .put("hit", h.limitHit).put("grow", h.growMin).put("tasks", h.taskPct).put("done", h.tasksDone)
+                        .put("total", h.tasksTotal).put("met", h.goalMet)
+                        .put("apps", h.apps.toJson()).put("sites", h.sites.toJson()).put("cats", h.cats.toJson())
+                )
             }
         })
+        o.put("doneLog", JSONArray().also { a -> doneLog.forEach { d -> a.put(JSONObject().put("d", d.date).put("t", d.text).put("m", d.major)) } })
+        o.put("chat", JSONArray().also { a -> chat.forEach { c -> a.put(JSONObject().put("p", c.fromPip).put("t", c.text)) } })
         prefs.edit().putString("state", o.toString()).apply()
         version.intValue++
     }
@@ -307,14 +407,17 @@ object Store {
         val s = prefs.getString("state", null) ?: return
         val o = try { JSONObject(s) } catch (e: Exception) { return }
         date = o.optString("date"); xp = o.optInt("xp"); streak = o.optInt("streak")
-        planned = o.optBoolean("planned"); eveSent = o.optBoolean("eveSent")
+        planned = o.optBoolean("planned"); eveSent = o.optBoolean("eveSent"); trackSites = o.optBoolean("trackSites", true)
         bookName = o.optString("book", "My book"); projectName = o.optString("project", "My project")
         biblePkg = o.optString("bible").ifEmpty { null }
         focusKind = o.optString("focusKind").ifEmpty { null }; focusStart = o.optLong("focusStart")
         report = o.optString("report").ifEmpty { null }; reportGain = o.optInt("reportGain"); nextId = o.optLong("nextId", 1L)
+        rewardName = o.optString("rewardName"); rewardTarget = o.optInt("rewardTarget", 200)
+        rewardYear = o.optInt("rewardYear", LocalDate.now().year); rewardClaimed = o.optBoolean("rewardClaimed")
         o.optJSONObject("limits")?.intoMap(limits); o.optJSONObject("pending")?.intoMap(pending)
-        o.optJSONObject("used")?.intoMap(usedSec); o.optJSONObject("opens")?.intoMap(opens)
-        o.optJSONObject("tries")?.intoMap(tries); o.optJSONObject("grow")?.intoMap(growSec)
+        o.optJSONObject("used")?.intoMap(usedSec); o.optJSONObject("apps")?.intoMap(appSec); o.optJSONObject("sites")?.intoMap(siteSec)
+        o.optJSONArray("hours")?.let { a -> for (i in 0 until min(24, a.length())) hourSec[i] = a.optInt(i) }
+        o.optJSONObject("opens")?.intoMap(opens); o.optJSONObject("tries")?.intoMap(tries); o.optJSONObject("grow")?.intoMap(growSec)
         warned.clear()
         o.optJSONObject("warned")?.let { w ->
             w.keys().forEach { k -> val a = w.getJSONArray(k); warned[k] = (0 until a.length()).map { a.getInt(it) }.toMutableSet() }
@@ -330,8 +433,76 @@ object Store {
         o.optJSONArray("hist")?.let { a ->
             for (i in 0 until a.length()) {
                 val h = a.getJSONObject(i)
-                history.add(DayRecord(h.getString("date"), h.optInt("scroll"), h.optInt("limit"), h.optBoolean("hit"), h.optInt("grow"), h.optInt("tasks")))
+                history.add(
+                    DayRecord(
+                        h.getString("date"), h.optInt("screen"), h.optInt("scroll"), h.optInt("limit"), h.optBoolean("hit"),
+                        h.optInt("grow"), h.optInt("tasks"), h.optInt("done"), h.optInt("total"), h.optBoolean("met"),
+                        h.optJSONObject("apps").toMap(), h.optJSONObject("sites").toMap(), h.optJSONObject("cats").toMap()
+                    )
+                )
             }
         }
+        doneLog.clear()
+        o.optJSONArray("doneLog")?.let { a ->
+            for (i in 0 until a.length()) { val d = a.getJSONObject(i); doneLog.add(DoneItem(d.getString("d"), d.getString("t"), d.optBoolean("m"))) }
+        }
+        chat.clear()
+        o.optJSONArray("chat")?.let { a ->
+            for (i in 0 until a.length()) { val c = a.getJSONObject(i); chat.add(ChatMsg(c.optBoolean("p"), c.optString("t"))) }
+        }
+    }
+
+    // ---------- sample data, only used to take screenshots of debug builds ----------
+    fun seedDemo() {
+        val names = mapOf(
+            "com.zhiliaoapp.musically" to "TikTok", "com.google.android.youtube" to "YouTube", "com.android.chrome" to "Chrome",
+            "com.instagram.android" to "Instagram", "com.whatsapp" to "WhatsApp", "com.sirma.mobile.bible.android" to "Bible",
+            "com.samsung.android.app.notes" to "Samsung Notes"
+        )
+        labelCache.putAll(names)
+        biblePkg = "com.sirma.mobile.bible.android"
+        limits.clear(); limits["com.zhiliaoapp.musically"] = 30; limits["com.instagram.android"] = 20
+        usedSec.clear(); usedSec["com.zhiliaoapp.musically"] = 24 * 60; usedSec["com.instagram.android"] = 9 * 60
+        appSec.clear()
+        appSec.putAll(mapOf(
+            "com.zhiliaoapp.musically" to 24 * 60, "com.google.android.youtube" to 41 * 60, "com.android.chrome" to 33 * 60,
+            "com.instagram.android" to 9 * 60, "com.whatsapp" to 27 * 60, "com.sirma.mobile.bible.android" to 15 * 60,
+            "com.samsung.android.app.notes" to 6 * 60
+        ))
+        siteSec.clear(); siteSec.putAll(mapOf("youtube.com" to 14 * 60, "google.com" to 8 * 60, "medium.com" to 6 * 60, "bbc.com" to 5 * 60))
+        hourSec.fill(0)
+        listOf(7 to 18, 8 to 9, 12 to 14, 13 to 6, 18 to 12, 19 to 10, 21 to 38, 22 to 48).forEach { (h, m) -> hourSec[h] = m * 60 }
+        growSec.clear(); growSec[Grow.BIBLE] = 15 * 60; growSec[Grow.BOOK] = 22 * 60
+        xp = 340; streak = 3; planned = true; bookName = "The Pursuit of God"; projectName = "Portfolio site"
+        tasks.clear()
+        tasks.add(Task(1, "Morning Bible reading", true, true, Grow.BIBLE, 15))
+        tasks.add(Task(2, "Work on portfolio site", true, false, Grow.PROJECT, 60))
+        tasks.add(Task(3, "Read 20 minutes", false, true, Grow.BOOK, 20))
+        tasks.add(Task(4, "Call mum", false, true, null, 0))
+        tasks.add(Task(5, "Go for a walk", false, false, null, 0))
+        nextId = 6
+        history.clear(); doneLog.clear()
+        val start = LocalDate.now().minusDays(200)
+        val rnd = java.util.Random(7)
+        val sample = listOf("Morning Bible reading", "Read 20 minutes", "Work on portfolio site", "Go for a walk", "Call family", "Tidy my room", "Plan the week", "Gym session")
+        for (i in 0 until 200) {
+            val d = start.plusDays(i.toLong()).toString()
+            val total = 4 + rnd.nextInt(3)
+            val done = (total * (0.55 + rnd.nextDouble() * 0.45)).toInt().coerceAtMost(total)
+            val met = done * 100 / total >= 80 && rnd.nextInt(5) > 0
+            val screen = 150 + rnd.nextInt(120) - i / 3
+            history.add(DayRecord(d, screen, 30 + rnd.nextInt(25), 50, rnd.nextInt(4) == 0, 20 + rnd.nextInt(40), done * 100 / total, done, total, met,
+                mapOf("TikTok" to 30, "YouTube" to 40), mapOf("youtube.com" to 12), mapOf("Social" to 45, "Video" to 40, "Growing" to 25)))
+            for (k in 0 until done) doneLog.add(DoneItem(d, sample[(i + k) % sample.size], k == 0))
+        }
+        rewardName = "A new hardcover book set"; rewardTarget = 200; rewardYear = LocalDate.now().year
+        chat.clear()
+        chat.add(ChatMsg(true, "Good morning! Yesterday you stayed under every limit. What do you want done today?"))
+        chat.add(ChatMsg(false, "Add work on portfolio site for an hour, major"))
+        chat.add(ChatMsg(true, "Added “Work on portfolio site” as a major task. I'll tick it off after 60 min on the project."))
+        chat.add(ChatMsg(false, "How am I doing?"))
+        chat.add(ChatMsg(true, "3 of 5 tasks done (60%). Still to do: “Work on portfolio site”, it's major. You've grown 37 min and scrolled 33 min. Do the project next."))
+        report = null
+        save()
     }
 }

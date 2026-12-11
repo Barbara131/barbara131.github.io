@@ -42,6 +42,8 @@ class PipService : AccessibilityService() {
     private var lastBack = 0L
     private var lastBlock = 0L
     private var ticks = 0
+    private var site: String? = null
+    private val launchers = mutableSetOf<String>()
 
     private val tick = object : Runnable {
         override fun run() {
@@ -55,6 +57,8 @@ class PipService : AccessibilityService() {
         Store.init(this)
         power = getSystemService(PowerManager::class.java)
         getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { ignore.add(it.packageName) }
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            .forEach { launchers.add(it.activityInfo.packageName) }
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
@@ -119,6 +123,15 @@ class PipService : AccessibilityService() {
         Store.ensureToday()
         val pkg = current
         if (power.isInteractive && pkg != null) {
+            if (pkg !in launchers) {
+                Store.appSec[pkg] = (Store.appSec[pkg] ?: 0) + 1
+                val h = LocalTime.now().hour
+                Store.hourSec[h] = Store.hourSec[h] + 1
+            }
+            if (Store.trackSites && pkg in BROWSERS) {
+                if (ticks % 2 == 0) site = readDomain(pkg) ?: site
+                site?.let { Store.siteSec[it] = (Store.siteSec[it] ?: 0) + 1 }
+            } else site = null
             if (Store.isLimited(pkg)) {
                 if (!Store.isLocked(pkg)) {
                     Store.usedSec[pkg] = (Store.usedSec[pkg] ?: 0) + 1
@@ -182,6 +195,14 @@ class PipService : AccessibilityService() {
         )
     }
 
+    /** Reads only the address bar of a browser and keeps just the site name, like "youtube.com". */
+    private fun readDomain(pkg: String): String? {
+        val id = BROWSERS[pkg] ?: return null
+        val root = rootInActiveWindow ?: return null
+        val txt = try { root.findAccessibilityNodeInfosByViewId(id).firstOrNull()?.text?.toString() } catch (e: Exception) { null }
+        return txt?.let { domainOf(it) }
+    }
+
     private fun say(msg: String) = Toast.makeText(this, "Pip: $msg", Toast.LENGTH_LONG).show()
 
     private fun notify(msg: String) {
@@ -208,6 +229,22 @@ class PipService : AccessibilityService() {
 
     companion object {
         private const val NUDGE_EVERY = 600 // seconds of non-stop scrolling between nudges
+
+        private val BROWSERS = mapOf(
+            "com.android.chrome" to "com.android.chrome:id/url_bar",
+            "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+            "com.brave.browser" to "com.brave.browser:id/url_bar",
+            "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
+        )
+
+        fun domainOf(t: String): String? {
+            var s = t.trim().lowercase()
+            if (s.isEmpty() || s.contains(' ')) return null
+            s = s.removePrefix("https://").removePrefix("http://").removePrefix("www.").removePrefix("m.")
+            s = s.substringBefore('/').substringBefore('?').substringBefore(':')
+            return if (s.contains('.') && s.length in 4..60) s else null
+        }
 
         fun isEnabled(ctx: Context): Boolean {
             val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
