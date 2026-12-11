@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "pip-android/**"
+      - "!pip-android/screenshots/**"
       - ".github/workflows/pip-android.yml"
   workflow_dispatch:
 
@@ -30,6 +31,8 @@ jobs:
   screenshots:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: pip-android
@@ -59,3 +62,13 @@ jobs:
         with:
           name: pip-screenshots
           path: pip-android/screens
+      - name: Save screenshots to the repo so they can be viewed on GitHub
+        if: success()
+        run: |
+          rm -rf screenshots && mkdir screenshots
+          cp screens/*.png screenshots/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add screenshots
+          git commit -m "Update Pip screenshots [skip ci]" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
