@@ -23,7 +23,8 @@ class DayRecord(
     val apps: Map<String, Int>, val sites: Map<String, Int>, val cats: Map<String, Int>,
 )
 
-class DoneItem(val date: String, val text: String, val major: Boolean)
+/** A task from a finished day: [done] false means it was left unticked when the day ended. */
+class DoneItem(val date: String, val text: String, val major: Boolean, val done: Boolean = true)
 
 class ChatMsg(val fromPip: Boolean, val text: String)
 
@@ -117,6 +118,10 @@ object Store {
     var voicePitch = 1.1f
     var timerId: Long? = null                     // task whose timer is running
     var timerStart = 0L
+    var apiKey = ""                               // the person's own Claude API key ("" = Pip's simple offline brain)
+    var readScreen = true                         // Pip may read the words on screen when it checks in or you talk to it
+    val notes = mutableListOf<String>()           // things you asked Pip to remember
+    var greetedOn = ""                            // day Pip last said good morning in the chat
 
     /** Not saved: "I'm resting" quiets nudges for a few minutes. */
     var snoozeUntil = 0L
@@ -206,6 +211,8 @@ object Store {
     fun growTotalMin() = Grow.ALL.sumOf { growMin(it) }
     fun scrollTotalMin() = usedSec.values.sum() / 60
     fun screenMinToday() = appSec.values.sum() / 60
+    /** Yesterday's record, if Pip was running then. */
+    fun yesterday(): DayRecord? = history.lastOrNull()?.takeIf { it.date == LocalDate.now().minusDays(1).toString() }
 
     fun topApps(n: Int): List<Pair<String, Int>> =
         appSec.entries.sortedByDescending { it.value }.take(n).map { label(it.key) to it.value / 60 }.filter { it.second > 0 }
@@ -365,7 +372,8 @@ object Store {
             )
         )
         while (history.size > 800) history.removeAt(0)
-        tasks.filter { it.done }.forEach { doneLog.add(DoneItem(date, it.text, it.major)) }
+        // Every task belongs to its own day: done ones and missed ones are both kept for Insights.
+        tasks.forEach { doneLog.add(DoneItem(date, it.text, it.major, it.done)) }
         while (doneLog.size > 5000) doneLog.removeAt(0)
 
         var gain = 0
@@ -383,7 +391,10 @@ object Store {
         sb.append("You spent ${fmtMin(gm)} growing.")
         if (ts.n > 0) {
             if (ts.met) { gain += 25; sb.append(" Tasks: ${ts.done} of ${ts.n}, every major one done!") }
-            else sb.append(" Tasks: ${ts.done} of ${ts.n}. Unfinished ones carried over.")
+            else {
+                val missed = tasks.filter { !it.done }.take(3).joinToString(", ") { "“${it.text}”" }
+                sb.append(" Tasks: ${ts.done} of ${ts.n} done. Not done: $missed.")
+            }
         }
         xp += gain
         if (level() > before) sb.append(" I reached level ${level()}!")
@@ -394,9 +405,10 @@ object Store {
         pending.clear()
         report = sb.toString()
         reportGain = gain
-        tasks.removeAll { it.done }
+        tasks.clear()
+        timerId = null
         usedSec.clear(); appSec.clear(); siteSec.clear(); hourSec.fill(0)
-        opens.clear(); tries.clear(); warned.clear(); growSec.clear(); chat.clear()
+        opens.clear(); tries.clear(); warned.clear(); growSec.clear()
         planned = false
         eveSent = false
         if (rewardYear != LocalDate.now().year) { rewardYear = LocalDate.now().year; rewardClaimed = false }
@@ -442,7 +454,8 @@ object Store {
                 )
             }
         })
-        o.put("doneLog", JSONArray().also { a -> doneLog.forEach { d -> a.put(JSONObject().put("d", d.date).put("t", d.text).put("m", d.major)) } })
+        o.put("doneLog", JSONArray().also { a -> doneLog.forEach { d -> a.put(JSONObject().put("d", d.date).put("t", d.text).put("m", d.major).put("x", d.done)) } })
+        o.put("apiKey", apiKey); o.put("readScreen", readScreen); o.put("greetedOn", greetedOn); o.put("notes", JSONArray(notes))
         o.put("chat", JSONArray().also { a -> chat.forEach { c -> a.put(JSONObject().put("p", c.fromPip).put("t", c.text)) } })
         prefs.edit().putString("state", o.toString()).apply()
         version.intValue++
@@ -461,6 +474,8 @@ object Store {
         rewardYear = o.optInt("rewardYear", LocalDate.now().year); rewardClaimed = o.optBoolean("rewardClaimed")
         onboarded = o.optBoolean("onboarded"); userName = o.optString("userName"); floatOn = o.optBoolean("floatOn", true)
         checkInMin = o.optInt("checkIn", 20)
+        apiKey = o.optString("apiKey"); readScreen = o.optBoolean("readScreen", true); greetedOn = o.optString("greetedOn")
+        o.optJSONArray("notes")?.let { a -> notes.clear(); for (i in 0 until a.length()) notes.add(a.optString(i)) }
         voiceName = o.optString("voice"); voicePitch = o.optDouble("pitch", 1.1).toFloat()
         timerId = o.optLong("timerId", -1L).takeIf { it >= 0 }; timerStart = o.optLong("timerStart")
         o.optJSONArray("why")?.let { a -> why.clear(); for (i in 0 until a.length()) why.add(a.optString(i)) }
@@ -495,7 +510,7 @@ object Store {
         }
         doneLog.clear()
         o.optJSONArray("doneLog")?.let { a ->
-            for (i in 0 until a.length()) { val d = a.getJSONObject(i); doneLog.add(DoneItem(d.getString("d"), d.getString("t"), d.optBoolean("m"))) }
+            for (i in 0 until a.length()) { val d = a.getJSONObject(i); doneLog.add(DoneItem(d.getString("d"), d.getString("t"), d.optBoolean("m"), d.optBoolean("x", true))) }
         }
         chat.clear()
         o.optJSONArray("chat")?.let { a ->

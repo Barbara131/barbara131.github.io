@@ -77,8 +77,10 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
     private var atBottom by mutableStateOf(true)
     private var atRight by mutableStateOf(true)
 
-    /** Called with what you said after tapping Pip (or after Pip asked a question). */
-    var onHeard: (String) -> Unit = {}
+    /** Called with what you said (and other ways it may have been heard) after tapping Pip or Pip asking. */
+    var onHeard: (String, List<String>) -> Unit = { _, _ -> }
+    private var heardSoFar by mutableStateOf("")
+    private var youSaid by mutableStateOf<String?>(null)
     private var listenAfter = false
     private var hideBubbleAt = 0L
     val visible get() = view != null
@@ -162,6 +164,7 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
      * [go]: a place to offer with a "Go" button. [run]: dash around the four corners first.
      */
     fun say(text: String, face: Mood, ask: Boolean = false, go: String? = null, run: Boolean = false) {
+        youSaid = null
         mood = face
         bubble = text
         action = go
@@ -176,14 +179,20 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
         if (listenAfter) { listenAfter = false; listen() }
     }
 
+    /** Shows what you said while Pip thinks about its answer. */
+    fun thinkingAbout(heard: String) { youSaid = heard; bubble = null; action = null }
+
     /** Opens a tiny see-through screen that listens through the mic, then hands back what you said. */
     fun listen() {
         if (listening) return
         PipVoice.stop()
         listening = true
-        TalkActivity.callback = { heard ->
+        heardSoFar = ""
+        TalkActivity.partial = { heardSoFar = it }
+        TalkActivity.callback = { heard, alts ->
             listening = false
-            if (heard.isNullOrBlank()) { if (bubble == "Listening…") bubble = null } else onHeard(heard)
+            heardSoFar = ""
+            if (!heard.isNullOrBlank()) onHeard(heard, alts)
         }
         svc.startActivity(
             Intent(svc, TalkActivity::class.java)
@@ -250,7 +259,12 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
 
     @androidx.compose.runtime.Composable
     private fun Overlay() {
-        val text = if (listening) "Listening…" else bubble
+        val thinking = Mind.thinking.value && youSaid != null
+        val text = when {
+            listening -> heardSoFar.ifBlank { "I'm listening…" }
+            thinking -> "Hmm, let me think…"
+            else -> bubble
+        }
         val align = if (atRight) Alignment.End else Alignment.Start
         Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(6.dp)) {
             if (!atBottom) Pet()
@@ -259,16 +273,25 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
                     .background(Color.White).border(2.dp, Blue, RoundedCornerShape(18.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (listening || thinking) {
+                    Text(if (listening) "● Listening" else "You said", fontSize = 12.sp, color = if (listening) Color(0xFFDC2626) else Muted, fontWeight = FontWeight.Bold)
+                    if (thinking) Text("“${youSaid}”", fontSize = 14.sp, lineHeight = 19.sp, color = Muted, fontFamily = Body)
+                }
                 Row {
-                    Text(text, Modifier.weight(1f, fill = false), fontSize = 15.sp, lineHeight = 20.sp, color = Ink, fontFamily = Body)
-                    if (!listening) Text(
+                    Text(text, Modifier.weight(1f, fill = false), fontSize = 15.sp, lineHeight = 20.sp, color = if (listening && heardSoFar.isNotBlank()) Blue else Ink, fontFamily = Body)
+                    if (!listening && !thinking) Text(
                         "×", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).clickable { bubble = null; action = null }
                             .padding(start = 8.dp, end = 2.dp)
                     )
                 }
                 val go = action
-                if (!listening) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (listening) Text(
+                    "Done", color = Blue, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).border(1.5.dp, Blue, RoundedCornerShape(50))
+                        .clickable { TalkActivity.stopNow?.invoke() }.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+                if (!listening && !thinking) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (go != null) Text(
                         channelButton(go), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(Blue)
@@ -314,6 +337,7 @@ class Floater(private val svc: AccessibilityService) : LifecycleOwner, SavedStat
 class TalkActivity : androidx.activity.ComponentActivity() {
     private var sr: android.speech.SpeechRecognizer? = null
     private var sent = false
+    private var lastPartial = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -332,31 +356,44 @@ class TalkActivity : androidx.activity.ComponentActivity() {
             toast(this, "Voice isn't available on this phone.")
             done(null); return
         }
+        stopNow = { sr?.stopListening() }
         sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this, Ears.googleService(this)).apply {
             setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onResults(b: Bundle?) =
-                    done(b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
-                override fun onError(error: Int) = done(null)
+                override fun onResults(b: Bundle?) {
+                    val all = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    done(all.firstOrNull() ?: lastPartial.ifBlank { null }, all.drop(1))
+                }
+                override fun onError(error: Int) = done(lastPartial.ifBlank { null })
                 override fun onReadyForSpeech(p: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(v: Float) {}
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onPartialResults(b: Bundle?) {}
+                override fun onPartialResults(b: Bundle?) {
+                    b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
+                        lastPartial = it; partial?.invoke(it)
+                    }
+                }
                 override fun onEvent(t: Int, b: Bundle?) {}
             })
             startListening(
                 Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             )
         }
     }
 
-    private fun done(text: String?) {
+    private fun done(text: String?, alts: List<String> = emptyList()) {
         if (sent) return
         sent = true
-        callback?.invoke(text)
+        stopNow = null; partial = null
+        callback?.invoke(text, alts)
         callback = null
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -364,11 +401,16 @@ class TalkActivity : androidx.activity.ComponentActivity() {
 
     override fun onDestroy() {
         sr?.destroy()
-        if (!sent) { sent = true; callback?.invoke(null); callback = null }
+        if (!sent) { sent = true; callback?.invoke(lastPartial.ifBlank { null }, emptyList()); callback = null }
+        stopNow = null; partial = null
         super.onDestroy()
     }
 
     companion object {
-        var callback: ((String?) -> Unit)? = null
+        var callback: ((String?, List<String>) -> Unit)? = null
+        /** Live words while you speak. */
+        var partial: ((String) -> Unit)? = null
+        /** Tapping "Done" on the bubble: stop and use what was heard. */
+        var stopNow: (() -> Unit)? = null
     }
 }

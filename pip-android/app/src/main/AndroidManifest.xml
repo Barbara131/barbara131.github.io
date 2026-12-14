@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- So you can answer Pip out loud. Speech is turned into text by the phone's own speech service. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Lets Pip list the apps on the phone so you can choose which ones to limit. -->
     <queries>

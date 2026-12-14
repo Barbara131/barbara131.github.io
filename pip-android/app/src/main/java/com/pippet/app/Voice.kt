@@ -126,6 +126,8 @@ object PipVoice {
 class Ears(private val ctx: Context, private val onPartial: (String) -> Unit, private val onDone: (String?, String?) -> Unit) {
     private var sr: SpeechRecognizer? = null
     private var finished = false
+    /** Other ways the last thing you said may have been heard, so Pip's brain can pick the likeliest. */
+    var alts: List<String> = emptyList()
 
     fun start() {
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onDone(null, "Voice typing isn't available on this phone."); return }
@@ -135,7 +137,11 @@ class Ears(private val ctx: Context, private val onPartial: (String) -> Unit, pr
                 override fun onPartialResults(b: Bundle?) {
                     b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onPartial)
                 }
-                override fun onResults(b: Bundle?) = end(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(), null)
+                override fun onResults(b: Bundle?) {
+                    val all = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    alts = all.drop(1)
+                    end(all.firstOrNull(), null)
+                }
                 override fun onError(error: Int) = end(null, message(error))
                 override fun onReadyForSpeech(p: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -148,6 +154,7 @@ class Ears(private val ctx: Context, private val onPartial: (String) -> Unit, pr
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                     .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
                     .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)

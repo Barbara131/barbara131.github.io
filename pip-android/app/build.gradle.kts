@@ -11,8 +11,8 @@ android {
         applicationId = "com.pippet.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
     // One fixed test key (checked in, not secret) so each new build installs over the last one.
     // A real Play Store release needs its own private key instead.
@@ -33,6 +33,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    packaging {
+        resources { excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST") }
+    }
 }
 
 dependencies {
@@ -44,4 +47,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.savedstate:savedstate-ktx:1.2.1")
+    // Anthropic's official SDK, for Pip's brain (only used when you add your own Claude API key).
+    implementation("com.anthropic:anthropic-java:3.21.0")
 }

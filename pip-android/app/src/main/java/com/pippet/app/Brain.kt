@@ -174,6 +174,7 @@ object Insights {
             st.majorsLeft.isNotEmpty() -> "${st.done} of ${st.n} tasks done. Do “${st.majorsLeft.first().text}” next, it's major."
             else -> "${st.done} of ${st.n} tasks done, ${st.toEighty} more to reach 80%."
         }
+        Store.yesterday()?.takeIf { it.tasksTotal > 0 }?.let { y -> out += "Yesterday you finished ${y.tasksDone} of ${y.tasksTotal} tasks." }
         out += tip(peak, cats.filter { it.key == "Social" || it.key == "Video" }.sumOf { it.value }, grow)
         return out
     }

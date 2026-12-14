@@ -100,7 +100,7 @@ private fun Chip(selected: Boolean, label: String, onClick: () -> Unit) {
 
 // ---------------- Tasks ----------------
 
-private fun linkFor(text: String): String? {
+fun linkFor(text: String): String? {
     val s = text.lowercase()
     return when {
         s.contains("bible") || s.contains("scripture") || s.contains("devotion") -> Grow.BIBLE
@@ -138,6 +138,7 @@ fun TasksScreen(v: Int) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Bar(ts.pct / 100f, height = 8)
+                    Store.yesterday()?.let { y -> if (y.tasksTotal > 0) Note("Yesterday: ${y.tasksDone} of ${y.tasksTotal} done. Each day starts with a fresh list.") }
                     Note(
                         when {
                             ts.n == 0 -> "Pip's goal for you: finish 80% of your list, and every starred task."
@@ -322,6 +323,7 @@ fun InsightsScreen(v: Int) {
                 BigStat(fmtMin(Store.growTotalMin()), "Growing", Modifier.weight(1f))
                 BigStat("${Store.taskStat().pct}%", "Tasks", Modifier.weight(1f))
             }
+            TasksDayCard()
             CategoryCard(Store.catsToday())
             val apps = Store.topApps(8)
             Card("Apps") {
@@ -364,6 +366,7 @@ fun InsightsScreen(v: Int) {
                 }
             }
             val cats = mutableMapOf<String, Int>()
+            TasksWeekCard()
             Store.history.takeLast(6).forEach { d -> d.cats.forEach { (k, m) -> cats[k] = (cats[k] ?: 0) + m } }
             Store.catsToday().forEach { (k, m) -> cats[k] = (cats[k] ?: 0) + m }
             CategoryCard(cats)
@@ -399,6 +402,49 @@ private fun CategoryCard(cats: Map<String, Int>) {
     }
 }
 
+/** Today's list so far, and how yesterday's list ended (tasks don't roll over, so missed ones show here). */
+@Composable
+private fun TasksDayCard() {
+    val ts = Store.taskStat()
+    val y = Store.yesterday()
+    Card("Tasks") {
+        if (ts.n == 0) Note("No tasks yet today.")
+        else UsageRowText("Today", "${ts.done} of ${ts.n} done", ts.done / ts.n.toFloat())
+        if (y != null && y.tasksTotal > 0) {
+            UsageRowText("Yesterday", "${y.tasksDone} of ${y.tasksTotal} done", y.tasksDone / y.tasksTotal.toFloat())
+            val missed = Store.doneLog.filter { it.date == y.date && !it.done }
+            if (missed.isNotEmpty()) Note("Not done yesterday: " + missed.joinToString(", ") { it.text })
+        }
+    }
+}
+
+/** Done out of planned, for each of the last seven days. */
+@Composable
+private fun TasksWeekCard() {
+    val days = Store.history.takeLast(6).map { Triple(LocalDate.parse(it.date), it.tasksDone, it.tasksTotal) } +
+        Triple(LocalDate.now(), Store.taskStat().done, Store.taskStat().n)
+    Card("Tasks each day") {
+        if (days.all { it.third == 0 }) Note("No tasks yet this week.")
+        else days.forEach { (d, dn, n) ->
+            val label = if (d == LocalDate.now()) "Today" else d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            UsageRowText(label, if (n == 0) "No list" else "$dn of $n", if (n == 0) 0f else dn / n.toFloat())
+        }
+        val planned = days.sumOf { it.third }
+        if (planned > 0) Note("This week: ${days.sumOf { it.second }} of $planned tasks done.")
+    }
+}
+
+@Composable
+private fun UsageRowText(name: String, value: String, frac: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row {
+            Text(name, Modifier.weight(1f), fontSize = 14.sp)
+            Text(value, fontSize = 14.sp, color = Muted)
+        }
+        Bar(frac.coerceIn(0f, 1f), height = 6)
+    }
+}
+
 // ---------------- Progress ----------------
 
 @Composable
@@ -410,7 +456,7 @@ fun ProgressScreen(v: Int) {
     val hist = Store.history.filter { LocalDate.parse(it.date) >= from }
     val ts = Store.taskStat()
     val todayDone = Store.tasks.filter { it.done }.map { DoneItem(Store.date, it.text, it.major) }
-    val done = Store.doneLog.filter { LocalDate.parse(it.date) >= from } + todayDone
+    val done = Store.doneLog.filter { it.done && LocalDate.parse(it.date) >= from } + todayDone
     val goalDays = hist.count { it.goalMet } + if (ts.met) 1 else 0
     val growHours = (hist.sumOf { it.growMin } + Store.growTotalMin()) / 60
     val avgScreen = (hist.map { it.screenMin } + Store.screenMinToday()).average().toInt()
@@ -429,7 +475,7 @@ fun ProgressScreen(v: Int) {
 
         Card("Tasks done each month") {
             val months = (11 downTo 0).map { LocalDate.now().minusMonths(it.toLong()).toString().substring(0, 7) }
-            val all = Store.doneLog + todayDone
+            val all = Store.doneLog.filter { it.done } + todayDone
             val counts = months.map { m -> m to all.count { it.date.startsWith(m) } }
             val maxC = max(1, counts.maxOf { it.second })
             Row(Modifier.fillMaxWidth().height(110.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -567,6 +613,42 @@ private fun EditDialog(title: String, start: String, onSave: (String) -> Unit, o
     )
 }
 
+/** Where the person adds their own Claude API key. It stays on the phone and is only sent to Anthropic. */
+@Composable
+private fun BrainDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var key by remember { mutableStateOf(Store.apiKey) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Color.White,
+        title = { Heading("Pip's brain", size = 20) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("With a Claude API key, Pip understands what you say (even when the mic mishears), follows what you ask, remembers your conversations and talks about what's actually on your screen.", color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
+                Note("1. Go to console.anthropic.com and sign up. It's separate from the Claude app.\n2. Add a little credit under Billing.\n3. Open API keys, create a key, copy it and paste it here.\nEach message to Pip costs roughly 1 to 2 US cents.")
+                OutlinedTextField(
+                    key, { key = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("sk-ant-…") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                )
+                Note("Your key stays on this phone and is only sent to Anthropic.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (key.isNotBlank() && !key.startsWith("sk-ant-")) { toast(ctx, "That doesn't look like a Claude API key. It starts with sk-ant-"); return@TextButton }
+                Store.apiKey = key; Store.save(); onDismiss()
+                toast(ctx, if (key.isBlank()) "Pip is back to its simple brain." else "Pip's brain is on. Say hi!")
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (Store.apiKey.isNotBlank()) TextButton(onClick = { Store.apiKey = ""; Store.save(); onDismiss(); toast(ctx, "Key removed.") }) { Text("Remove key", color = Muted) }
+                TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) }
+            }
+        }
+    )
+}
+
 @Composable
 private fun VoiceDialog(onDismiss: () -> Unit) {
     val voices = remember { PipVoice.voices() }
@@ -627,6 +709,15 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
             SRow("Your name", onClick = { dialog = "name" }) { Value(Store.userName.ifBlank { "Add" }) }
             Divider()
             SRow("Pip's voice", "Choose how Pip sounds", onClick = { dialog = "voice" }) { Value("Change", on = true) }
+        }
+
+        Group("Pip's brain") {
+            SRow(
+                "Smart conversations",
+                if (Mind.on) "On. Pip understands what you say and talks back like a friend, using Claude."
+                else "Add your Claude API key so Pip really understands you, follows instructions and gets specific.",
+                onClick = { dialog = "brain" }
+            ) { Value(if (Mind.on) "On" else "Set up", on = !Mind.on) }
         }
 
         Group("Pip on your screen") {
@@ -703,8 +794,15 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
             SRow("Track websites", "Reads only the address bar in your browser to count time per site.") {
                 Switch(Store.trackSites, { Store.trackSites = it; Store.save() })
             }
+            Divider()
+            SRow("Let Pip see what you're watching", "In feed apps (social, video, browsers, news, games) Pip reads a few words on screen when it checks in or you talk to it. Never in chats, text boxes or passwords.") {
+                Switch(Store.readScreen, { Store.readScreen = it; Store.save() })
+            }
         }
-        Note("Everything Pip tracks stays on this phone.")
+        Note(
+            if (Mind.on) "Your usage stays on this phone. When you talk to Pip, what you say, your tasks, today's usage and those on-screen words are sent to Claude (Anthropic) to write Pip's reply."
+            else "Everything Pip tracks stays on this phone."
+        )
 
         // Deliberately quiet: small and grey at the very bottom.
         Text(
@@ -720,6 +818,7 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
         "book" -> EditDialog("Book you're reading", Store.bookName, { Store.bookName = it; Store.save() }) { dialog = null }
         "project" -> EditDialog("Project you're working on", Store.projectName, { Store.projectName = it; Store.save() }) { dialog = null }
         "voice" -> VoiceDialog { dialog = null }
+        "brain" -> BrainDialog { dialog = null }
         "bible" -> AppPicker(onDismiss = { dialog = null }) { p -> Store.biblePkg = p; Store.save(); dialog = null }
         "limit" -> AppPicker(onDismiss = { dialog = null }, exclude = Store.limits.keys.toSet()) { p ->
             Store.addLimit(p); dialog = null

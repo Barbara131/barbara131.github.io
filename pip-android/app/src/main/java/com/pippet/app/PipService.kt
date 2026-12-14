@@ -22,7 +22,9 @@ import java.time.LocalTime
 
 /**
  * Watches which app is in front (window changes) and how you scroll in the apps you limit.
- * It never reads screen content: canRetrieveWindowContent is off.
+ * In browsers it reads the address bar. In feed apps (social, video, browsing, news, games) it can read
+ * a few visible words when Pip checks in or you talk to it, so Pip can be specific. Never in messaging
+ * apps, password fields or text boxes, and it can be switched off in Settings.
  */
 class PipService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -66,10 +68,11 @@ class PipService : AccessibilityService() {
         packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .forEach { launchers.add(it.activityInfo.packageName) }
         floater = Floater(this).also { f ->
-            f.onHeard = { heard -> answer(heard) }
+            f.onHeard = { heard, alts -> answer(heard, alts) }
             f.onTuck = { tucked = current; f.hide(); say("Okay, I'll give you space in this app.") }
         }
         instance = this
+        Mind.giveSpace = { m -> Store.snoozeUntil = System.currentTimeMillis() + m * 60_000L; nextCheck = staySec + m * 60 }
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
@@ -257,6 +260,55 @@ class PipService : AccessibilityService() {
 
     private val pulls = setOf("Social", "Video", "Games", "Browsing", "News")
 
+    /** What you're doing right now, as specifically as Pip can tell: app, website, kind of content, a few words on screen. */
+    fun scene(): Scene? {
+        val p = current ?: return null
+        val feed = Store.categoryOf(p) in pulls || Store.isLimited(p)
+        val s = if (p in BROWSERS) site else null
+        val words = if (Store.readScreen && feed && p != packageName) readWords() else ""
+        return Scene(p, Store.label(p), s, whatIs(p, s, words), words, staySec / 60)
+    }
+
+    private fun whatIs(p: String, s: String?, words: String): String? {
+        val w = words.lowercase()
+        return when {
+            p == "com.google.android.youtube" || s?.contains("youtube") == true -> if ("shorts" in w) "YouTube Shorts" else "YouTube videos"
+            p == "com.zhiliaoapp.musically" || p == "com.ss.android.ugc.trill" || s?.contains("tiktok") == true -> "TikTok videos"
+            p == "com.instagram.android" || s?.contains("instagram") == true -> if ("reels" in w) "Instagram Reels" else "Instagram posts"
+            p == "com.facebook.katana" || s?.contains("facebook") == true -> if ("reels" in w) "Facebook Reels" else "the Facebook feed"
+            p == "com.twitter.android" || s?.contains("x.com") == true || s?.contains("twitter") == true -> "posts on X"
+            p == "com.netflix.mediaclient" || s?.contains("netflix") == true -> "Netflix"
+            s != null -> s
+            else -> null
+        }
+    }
+
+    /** A few visible words from the screen (not text boxes or passwords), so Pip knows roughly what you're looking at. */
+    private fun readWords(): String {
+        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return ""
+        val out = LinkedHashSet<String>()
+        var chars = 0
+        var seen = 0
+        val q = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        q.add(root)
+        while (q.isNotEmpty() && seen < 500 && chars < 600) {
+            val n = q.removeFirst(); seen++
+            if (n.isPassword || n.isEditable || !n.isVisibleToUser) continue
+            val t = (n.text ?: n.contentDescription)?.toString()?.replace(Regex("\\s+"), " ")?.trim()
+            if (!t.isNullOrBlank() && t.length in 3..160 && out.add(t)) chars += t.length
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return out.joinToString(" · ").take(600)
+    }
+
+    /** "watching YouTube videos in Chrome" / "on Instagram", for Pip's own check-in lines when it has no AI brain. */
+    private fun doing(sc: Scene): String {
+        val what = sc.what
+        val verb = if (what != null && Regex("video|shorts|reels|netflix", RegexOption.IGNORE_CASE).containsMatchIn(what)) "watching" else "on"
+        val inApp = if (sc.site != null && what != null && !what.contains(sc.app, true)) " in ${sc.app}" else ""
+        return "$verb ${what ?: sc.app}$inApp"
+    }
+
     /** The longer you stay in a feed-type app, the more Pip checks in: curious, then running round the corners. */
     private fun checkIn(p: String) {
         if (p != stayPkg) return
@@ -265,23 +317,23 @@ class PipService : AccessibilityService() {
         if (!(Store.isLimited(p) || Store.categoryOf(p) in pulls) || p == Store.biblePkg) { nextCheck = Int.MAX_VALUE; return }
         if (System.currentTimeMillis() < Store.snoozeUntil) return
         val min = staySec / 60
-        val n = Store.label(p)
         val go = Store.myChannels().first()
-        when {
-            min < Store.checkInMin -> {
-                pip("You've been on $n for $min minutes${Store.hi()}. What are you looking at?", Mood.CURIOUS, ask = true)
-                nextCheck = Store.checkInMin * 60
-            }
-            min < Store.checkInMin + 10 -> {
-                offered = go
-                pip("$min minutes on $n. Is this something you're benefiting from?", Mood.WORRIED, ask = true, go = go, run = true)
-                nextCheck = staySec + 10 * 60
-            }
-            else -> {
-                offered = go
-                pip("Still here after $min minutes! Let's ${channelButton(go).lowercase()} instead?", Mood.WORRIED, ask = true, go = go, run = true)
-                nextCheck = staySec + 10 * 60
-            }
+        val stage = when { min < Store.checkInMin -> 1; min < Store.checkInMin + 10 -> 2; else -> 3 }
+        nextCheck = if (stage == 1) Store.checkInMin * 60 else staySec + 10 * 60
+        val sc = scene() ?: return
+        offered = go
+        val run = stage > 1
+        val fallback = when (stage) {
+            1 -> Said("You've been ${doing(sc)} for $min minutes${Store.hi()}. What are you looking at?", Mood.CURIOUS, true)
+            2 -> Said("$min minutes ${doing(sc)}. Is this something you're benefiting from?", Mood.WORRIED, true, go)
+            else -> Said("Still ${doing(sc)} after $min minutes! Let's ${channelButton(go).lowercase()} instead?", Mood.WORRIED, true, go)
+        }
+        if (!Mind.on) { pip(fallback.text, fallback.face, ask = true, go = fallback.go, run = run); return }
+        if (run) floater?.runCorners()
+        Mind.checkIn(this, sc, stage) { said ->
+            if (current != p) return@checkIn
+            val s2 = said ?: fallback
+            pip(s2.text, s2.face, ask = s2.listen, go = s2.go ?: fallback.go)
         }
     }
 
@@ -294,7 +346,14 @@ class PipService : AccessibilityService() {
     }
 
     /** What Pip says back when you answer it out loud. The exchange is also kept in the chat. */
-    private fun answer(heard: String) {
+    private fun answer(heard: String, alts: List<String> = emptyList()) {
+        if (Mind.on) {
+            floater?.thinkingAbout(heard)
+            Mind.talk(this, heard, alts, scene(), floating = true) { said ->
+                pip(said.text, said.face, ask = said.listen, go = said.go)
+            }
+            return
+        }
         val s = heard.lowercase()
         fun has(vararg w: String) = w.any { Regex("\\b$it\\b").containsMatchIn(s) }
         val go = offered ?: Store.myChannels().first()

@@ -258,8 +258,17 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
 
+    var alts by remember { mutableStateOf(emptyList<String>()) }
+
     fun send(text: String, voice: Boolean) {
         if (text.isBlank()) return
+        if (Mind.on) {
+            val heardAlts = alts; alts = emptyList()
+            Mind.talk(ctx, text, heardAlts, null, floating = false) { said ->
+                if (Store.chat.lastOrNull()?.text == said.text) speak(said.text) else { toast(ctx, said.text); speak(said.text) }
+            }
+            return
+        }
         Store.addChat(false, text.trim())
         val r = Brain.reply(ctx, text)
         Store.addChat(true, r)
@@ -273,14 +282,15 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
     fun startEars() {
         PipVoice.stop()
         val before = input.trim()
+        var e0: Ears? = null
         val e = Ears(ctx,
             onPartial = { heard -> input = if (before.isEmpty()) heard else "$before $heard" },
             onDone = { heard, err ->
-                listening = false; ears = null
+                listening = false; alts = e0?.alts.orEmpty(); ears = null
                 if (!heard.isNullOrBlank()) input = if (before.isEmpty()) heard else "$before $heard"
                 else if (err != null) toast(ctx, err)
             })
-        ears = e; listening = true; e.start()
+        e0 = e; ears = e; listening = true; e.start()
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startEars() else toast(ctx, "Pip needs the microphone to hear you.")
@@ -294,7 +304,7 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
     }
 
     LaunchedEffect(Unit) {
-        if (Store.chat.isEmpty()) { val g = Brain.greeting(); Store.addChat(true, g); speak(g) }
+        if (Store.greetedOn != Store.today()) { Store.greetedOn = Store.today(); val g = Brain.greeting(); Store.addChat(true, g); speak(g) }
     }
     LaunchedEffect(Store.chat.size) { if (Store.chat.isNotEmpty()) list.animateScrollToItem(0) }
 
@@ -320,9 +330,15 @@ fun ChatScreen(v: Int, a11yOn: Boolean, talking: Boolean, speak: (String) -> Uni
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (Mind.thinking.value) item { Bubble(ChatMsg(true, "…")) }
             itemsIndexed(msgs) { _, m -> Bubble(m) }
         }
 
+        if (!Mind.on) Text(
+            "Pip is using its simple brain. For real conversations, add a Claude key in Settings › Pip's brain.",
+            fontSize = 12.sp, color = Muted, lineHeight = 16.sp,
+            modifier = Modifier.fillMaxWidth().clickable { goTab("settings") }.padding(horizontal = 20.dp, vertical = 4.dp)
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
