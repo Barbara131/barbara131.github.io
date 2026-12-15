@@ -13,8 +13,14 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.runtime.mutableStateOf
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Pip's voice. One text-to-speech engine for the whole app (home screen and the floating Pip),
@@ -26,6 +32,7 @@ object PipVoice {
     private val main = Handler(Looper.getMainLooper())
     private val after = mutableMapOf<String, () -> Unit>()
     private var pending: String? = null
+    private var app: Context? = null
 
     /** True while Pip is speaking, so every Pip on screen moves its mouth. */
     val talking = mutableStateOf(false)
@@ -35,6 +42,7 @@ object PipVoice {
     fun init(ctx: Context) {
         if (tts != null) return
         val app = ctx.applicationContext
+        this.app = app
         val google = try { app.packageManager.getPackageInfo(GOOGLE_TTS, 0); true } catch (e: Exception) { false }
         val listener = TextToSpeech.OnInitListener { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -65,7 +73,8 @@ object PipVoice {
         return try {
             t.voices.orEmpty()
                 .filter { it.locale.language == lang && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-                .sortedWith(compareByDescending<Voice> { it.locale.country == Locale.getDefault().country }
+                .sortedWith(compareByDescending<Voice> { it.locale.country == "NG" }
+                    .thenByDescending { it.locale.country == Locale.getDefault().country }
                     .thenByDescending { it.quality }
                     .thenBy { it.isNetworkConnectionRequired }
                     .thenBy { it.name })
@@ -93,6 +102,19 @@ object PipVoice {
 
     /** Speak, then run [then] when Pip finishes (or straight away if the phone has no voice). */
     fun speak(text: String, then: (() -> Unit)? = null) {
+        val a = app
+        if (NaijaVoice.on && a != null) {
+            tts?.stop()
+            NaijaVoice.speak(a, text,
+                started = { talking.value = true },
+                finished = { talking.value = false; then?.invoke() },
+                failed = { phoneSpeak(text, then) })
+            return
+        }
+        phoneSpeak(text, then)
+    }
+
+    private fun phoneSpeak(text: String, then: (() -> Unit)?) {
         val t = tts
         if (t == null || !ready) {
             if (t != null) pending = text
@@ -105,7 +127,7 @@ object PipVoice {
         }
     }
 
-    fun stop() { tts?.stop(); talking.value = false }
+    fun stop() { tts?.stop(); NaijaVoice.stop(); talking.value = false }
 
     private fun fakeTalk(text: String, then: (() -> Unit)?) {
         talking.value = true
@@ -189,4 +211,95 @@ class Ears(private val ctx: Context, private val onPartial: (String) -> Unit, pr
                 .firstOrNull { it.packageName == "com.google.android.googlequicksearchbox" || it.packageName == "com.google.android.tts" }
         } catch (e: Exception) { null }
     }
+}
+
+/**
+ * A natural Nigerian English voice (Microsoft Azure neural voices Ezinne and Abeo), spoken a little slower
+ * so Pip sounds calm. Needs the person's own Azure Speech key and region; falls back to the phone voice on any problem.
+ */
+object NaijaVoice {
+    val VOICES = listOf("en-NG-EzinneNeural" to "Ezinne · woman", "en-NG-AbeoNeural" to "Abeo · man")
+
+    val on get() = Store.azureKey.isNotBlank() && Store.azureRegion.isNotBlank()
+
+    private val pool = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var player: MediaPlayer? = null
+    private var turn = 0
+
+    /** The last problem, in plain words, so Settings can show it. */
+    val problem = mutableStateOf<String?>(null)
+
+    fun speak(ctx: Context, text: String, started: () -> Unit, finished: () -> Unit, failed: () -> Unit) {
+        stop()
+        val my = ++turn
+        val key = Store.azureKey.trim()
+        val region = Store.azureRegion.trim().lowercase().replace(" ", "")
+        val voice = Store.azureVoice.ifBlank { VOICES[0].first }
+        val file = File(ctx.cacheDir, "pip-say-$my.mp3")
+        pool.execute {
+            val err = try { fetch(key, region, voice, clean(text), file); null } catch (e: Exception) { e.message ?: "Couldn't reach the Nigerian voice." }
+            main.post {
+                if (my != turn) { file.delete(); return@post }
+                if (err != null) { problem.value = err; failed(); return@post }
+                problem.value = null
+                play(file, my, started, finished, failed)
+            }
+        }
+    }
+
+    fun stop() {
+        turn++
+        player?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        player = null
+    }
+
+    private fun play(file: File, my: Int, started: () -> Unit, finished: () -> Unit, failed: () -> Unit) {
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener { done(mp, file, my, finished) }
+            mp.setOnErrorListener { _, _, _ -> done(mp, file, my, finished); true }
+            mp.prepare()
+            player = mp
+            started()
+            mp.start()
+        } catch (e: Exception) {
+            file.delete(); failed()
+        }
+    }
+
+    private fun done(mp: MediaPlayer, file: File, my: Int, finished: () -> Unit) {
+        file.delete()
+        if (my != turn) return
+        mp.release(); player = null
+        finished()
+    }
+
+    private fun fetch(key: String, region: String, voice: String, text: String, out: File) {
+        val ssml = "<speak version='1.0' xml:lang='en-NG'><voice name='$voice'>" +
+            "<prosody rate='-10%' pitch='-2%'>${esc(text)}</prosody></voice></speak>"
+        val c = URL("https://$region.tts.speech.microsoft.com/cognitiveservices/v1").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 8000; c.readTimeout = 15000
+            c.doOutput = true
+            c.setRequestProperty("Ocp-Apim-Subscription-Key", key)
+            c.setRequestProperty("Content-Type", "application/ssml+xml")
+            c.setRequestProperty("X-Microsoft-OutputFormat", "audio-24khz-48kbitrate-mono-mp3")
+            c.setRequestProperty("User-Agent", "Pip")
+            c.outputStream.use { it.write(ssml.toByteArray(Charsets.UTF_8)) }
+            when (val code = c.responseCode) {
+                200 -> c.inputStream.use { inp -> out.outputStream().use { inp.copyTo(it) } }
+                401, 403 -> throw Exception("The Azure key or region isn't right. Check both in Pip's voice settings.")
+                429 -> throw Exception("Used up the free voice minutes for now.")
+                else -> throw Exception("The Nigerian voice had a problem ($code).")
+            }
+        } finally { c.disconnect() }
+    }
+
+    private fun clean(s: String) = s.replace("“", "").replace("”", "").replace("…", "...").replace(" · ", ", ").replace("%", " percent")
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;").replace("\"", "&quot;")
 }

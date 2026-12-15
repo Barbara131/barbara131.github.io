@@ -655,7 +655,10 @@ private fun VoiceDialog(onDismiss: () -> Unit) {
     val voices = remember { PipVoice.voices() }
     var chosen by remember { mutableStateOf(Store.voiceName) }
     var pitch by remember { mutableFloatStateOf(Store.voicePitch) }
-    val sample = "Hi${Store.hi()}! It's me, Pip. Shall we do something good with today?"
+    val sample = "Hi${Store.hi()}! It's me, Pip. How is your day going? Shall we do something good with today?"
+    var setup by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf(Store.azureKey) }
+    var region by remember { mutableStateOf(Store.azureRegion) }
     fun pick(name: String) {
         chosen = name; Store.voiceName = name; Store.save(); PipVoice.applyVoice(); PipVoice.speak(sample)
     }
@@ -663,9 +666,44 @@ private fun VoiceDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss, containerColor = Color.White,
         title = { Heading("Pip's voice", size = 20) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Note("Tap a voice to hear it. “Natural” voices sound warmest.")
-                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Nigerian voice (most human)", fontWeight = FontWeight.SemiBold, color = Ink)
+                Note("Calm, natural Nigerian English voices from Microsoft. Needs a free Azure Speech key: see the steps below.")
+                NaijaVoice.VOICES.forEach { (id, name) ->
+                    val on = NaijaVoice.on && Store.azureVoice == id
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) BlueSoft else Color.Transparent)
+                            .clickable { Store.azureVoice = id; Store.save(); if (NaijaVoice.on) PipVoice.speak(sample) else setup = true }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(name, Modifier.weight(1f), color = if (on) Blue else Ink, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        Icon(PipIcons.Play, "Play", tint = if (on) Blue else Muted, modifier = Modifier.size(20.dp))
+                    }
+                }
+                NaijaVoice.problem.value?.let { Text(it, color = Color(0xFFDC2626), fontSize = 13.sp) }
+                TextButton(onClick = { setup = !setup }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (NaijaVoice.on) "Change Azure key" else "Set up the Nigerian voice")
+                }
+                if (setup) {
+                    Note("1. Sign up free at portal.azure.com.\n2. Create a resource › search “Speech” › Create. Pick the Free (F0) tier and any region near you.\n3. Open it › Keys and Endpoint. Copy Key 1 and the Location/Region (like “westeurope”).\nThe free tier covers a lot of talking each month. Pip\'s words (not yours) are sent to Microsoft to make the voice.")
+                    OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Key 1") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    OutlinedTextField(region, { region = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Region, e.g. westeurope") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            Store.azureKey = key; Store.azureRegion = region; Store.save(); setup = false
+                            if (NaijaVoice.on) PipVoice.speak(sample)
+                        }) { Text("Save and try it") }
+                        if (Store.azureKey.isNotBlank()) TextButton(onClick = {
+                            Store.azureKey = ""; Store.azureRegion = ""; key = ""; region = ""; Store.save(); setup = false
+                        }) { Text("Use phone voice", color = Muted) }
+                    }
+                }
+                Text("Phone voices", fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.padding(top = 6.dp))
+                Note(if (NaijaVoice.on) "Used only if the Nigerian voice can't be reached." else "Tap a voice to hear it. Nigerian (NG) voices are listed first when your phone has them.")
+                LazyColumn(Modifier.heightIn(max = 220.dp)) {
                     if (voices.isEmpty()) item { Text("No voices found. Install “Speech Services by Google” from the Play Store for the best voices.", color = Muted) }
                     items(voices.size) { i ->
                         val v = voices[i]

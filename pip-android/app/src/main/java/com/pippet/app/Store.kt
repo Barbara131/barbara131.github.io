@@ -119,6 +119,9 @@ object Store {
     var timerId: Long? = null                     // task whose timer is running
     var timerStart = 0L
     var apiKey = ""                               // the person's own Claude API key ("" = Pip's simple offline brain)
+    var azureKey = ""                             // the person's Azure Speech key, for the Nigerian voice
+    var azureRegion = ""                          // e.g. "eastus"
+    var azureVoice = "en-NG-EzinneNeural"
     var aiModel = "fast"                           // "fast" (Claude Haiku, cheap) or "smart" (Claude Opus)
     var readScreen = true                         // Pip may read the words on screen when it checks in or you talk to it
     val notes = mutableListOf<String>()           // things you asked Pip to remember
@@ -456,7 +459,7 @@ object Store {
             }
         })
         o.put("doneLog", JSONArray().also { a -> doneLog.forEach { d -> a.put(JSONObject().put("d", d.date).put("t", d.text).put("m", d.major).put("x", d.done)) } })
-        o.put("apiKey", apiKey); o.put("aiModel", aiModel); o.put("readScreen", readScreen); o.put("greetedOn", greetedOn); o.put("notes", JSONArray(notes))
+        o.put("apiKey", apiKey); o.put("azKey", azureKey); o.put("azRegion", azureRegion); o.put("azVoice", azureVoice); o.put("aiModel", aiModel); o.put("readScreen", readScreen); o.put("greetedOn", greetedOn); o.put("notes", JSONArray(notes))
         o.put("chat", JSONArray().also { a -> chat.forEach { c -> a.put(JSONObject().put("p", c.fromPip).put("t", c.text)) } })
         prefs.edit().putString("state", o.toString()).apply()
         version.intValue++
@@ -475,7 +478,7 @@ object Store {
         rewardYear = o.optInt("rewardYear", LocalDate.now().year); rewardClaimed = o.optBoolean("rewardClaimed")
         onboarded = o.optBoolean("onboarded"); userName = o.optString("userName"); floatOn = o.optBoolean("floatOn", true)
         checkInMin = o.optInt("checkIn", 20)
-        apiKey = o.optString("apiKey"); aiModel = o.optString("aiModel", "fast"); readScreen = o.optBoolean("readScreen", true); greetedOn = o.optString("greetedOn")
+        apiKey = o.optString("apiKey"); azureKey = o.optString("azKey"); azureRegion = o.optString("azRegion"); azureVoice = o.optString("azVoice", "en-NG-EzinneNeural"); aiModel = o.optString("aiModel", "fast"); readScreen = o.optBoolean("readScreen", true); greetedOn = o.optString("greetedOn")
         o.optJSONArray("notes")?.let { a -> notes.clear(); for (i in 0 until a.length()) notes.add(a.optString(i)) }
         voiceName = o.optString("voice"); voicePitch = o.optDouble("pitch", 1.1).toFloat()
         timerId = o.optLong("timerId", -1L).takeIf { it >= 0 }; timerStart = o.optLong("timerStart")
