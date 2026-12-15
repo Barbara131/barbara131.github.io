@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -624,7 +625,7 @@ private fun BrainDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("With a Claude API key, Pip understands what you say (even when the mic mishears), follows what you ask, remembers your conversations and talks about what's actually on your screen.", color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
-                Note("1. Go to console.anthropic.com and sign up. It's separate from the Claude app.\n2. Add a little credit under Billing.\n3. Open API keys, create a key, copy it and paste it here.\nEach message to Pip costs roughly 1 to 2 US cents.")
+                Note("1. Go to console.anthropic.com and sign up. It's separate from the Claude app.\n2. Add a little credit under Billing.\n3. Open API keys, create a key, copy it and paste it here.\nWith the quick brain (the default) each message costs a fraction of a US cent; you can switch to the deep thinker after.")
                 OutlinedTextField(
                     key, { key = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp),
                     placeholder = { Text("sk-ant-…") },
@@ -718,6 +719,17 @@ fun SettingsScreen(v: Int, a11yOn: Boolean) {
                 else "Add your Claude API key so Pip really understands you, follows instructions and gets specific.",
                 onClick = { dialog = "brain" }
             ) { Value(if (Mind.on) "On" else "Set up", on = !Mind.on) }
+            if (Mind.on) {
+                Divider()
+                listOf(
+                    Triple("fast", "Quick and cheap", "Claude Haiku. Fast replies, a fraction of a cent each."),
+                    Triple("smart", "Deep thinker", "Claude Opus. Understands more, slower, about 1 to 2 cents a message."),
+                ).forEach { (k, title, sub) ->
+                    SRow(title, sub, onClick = { Store.aiModel = k; Store.save() }) {
+                        RadioButton(selected = Store.aiModel == k, onClick = { Store.aiModel = k; Store.save() })
+                    }
+                }
+            }
         }
 
         Group("Pip on your screen") {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.pippet.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
     // One fixed test key (checked in, not secret) so each new build installs over the last one.
     // A real Play Store release needs its own private key instead.

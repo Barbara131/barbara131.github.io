@@ -27,6 +27,7 @@ object Mind {
     private val pool = Executors.newSingleThreadExecutor()
     private var ai: PipAi? = null
     private var aiKey = ""
+    private var aiModel = ""
 
     /** True while Pip waits for Claude, so screens can show "Thinking…". */
     val thinking = mutableStateOf(false)
@@ -37,7 +38,8 @@ object Mind {
     var giveSpace: (Int) -> Unit = { m -> Store.snoozeUntil = System.currentTimeMillis() + m * 60_000L }
 
     private fun brain(): PipAi {
-        if (ai == null || aiKey != Store.apiKey) { ai = PipAi(Store.apiKey.trim()); aiKey = Store.apiKey }
+        val model = if (Store.aiModel == "smart") PipAi.SMART else PipAi.FAST
+        if (ai == null || aiKey != Store.apiKey || aiModel != model) { ai = PipAi(Store.apiKey.trim(), model); aiKey = Store.apiKey; aiModel = model }
         return ai!!
     }
 

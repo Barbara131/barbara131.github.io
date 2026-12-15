@@ -24,7 +24,7 @@ class AiReply(val text: String, val error: String? = null)
  * Pip's brain: talks to Claude through Anthropic's official SDK, with Pip's tools.
  * Blocking: call it off the main thread. [run] executes one tool and returns its result as text.
  */
-class PipAi(apiKey: String) {
+class PipAi(apiKey: String, private val model: String = FAST) {
     private val client: AnthropicClient = AnthropicOkHttpClient.builder().apiKey(apiKey).build()
 
     fun ask(
@@ -35,14 +35,13 @@ class PipAi(apiKey: String) {
         run: (String, Map<String, Any?>) -> String,
     ): AiReply {
         val b = MessageCreateParams.builder()
-            .model(MODEL)
+            .model(model)
             .maxTokens(16000L)
             .system(system)
             // A chat companion: low effort keeps replies quick.
             .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())
-            // If a safety check declines a turn, let the API retry it on another model instead of failing.
-            .addBeta("server-side-fallback-2026-07-01")
-            .fallbacksDefault()
+        // On the bigger model, if a safety check declines a turn, let the API retry it on another model instead of failing.
+        if (model == SMART) b.addBeta("server-side-fallback-2026-07-01").fallbacksDefault()
         tools.forEach { b.addTool(it.toBeta()) }
 
         // Earlier turns as plain text, merged so roles alternate and the first one is the user's.
@@ -108,7 +107,10 @@ class PipAi(apiKey: String) {
     }
 
     companion object {
-        const val MODEL = "claude-opus-5-5"
+        /** Quick and very cheap: the default. */
+        const val FAST = "claude-haiku-5-5"
+        /** Deeper understanding, about 40 times the cost per message. */
+        const val SMART = "claude-opus-5-5"
         private const val MAX_ROUNDS = 5
     }
 }
